@@ -1,0 +1,245 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Bramble Grove</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #63d8ce;
+        color: #fff9db;
+        font:
+          bold 17px 'Trebuchet MS',
+          sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      header,
+      footer,
+      aside,
+      .pill,
+      button,
+      i,
+      b {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      header,
+      footer,
+      aside {
+        position: fixed;
+        z-index: 2;
+      }
+      header {
+        top: 26px;
+        left: 30px;
+        gap: 12px;
+        text-shadow: 0 2px 4px #102c22ab;
+        filter: drop-shadow(0 2px 6px #102c225c);
+      }
+      h1 {
+        font: bold 34px Georgia;
+        margin: 0;
+        letter-spacing: -1px;
+      }
+      small {
+        display: block;
+        color: #ffea93;
+        font: 900 12px Arial;
+        letter-spacing: 3px;
+        margin: 0 0 3px 2px;
+      }
+      aside {
+        top: 26px;
+        right: 28px;
+        gap: 12px;
+      }
+      .pill,
+      button,
+      dialog {
+        background: #152f2bed;
+        border: 2px solid #fff7c963;
+        box-shadow:
+          0 4px 10px #12382f38,
+          inset 0 1px #ffffff20;
+        border-radius: 50px;
+      }
+      .pill,
+      button {
+        height: 52px;
+        gap: 10px;
+        padding: 0 21px;
+      }
+      button {
+        width: 52px;
+        color: inherit;
+        font: bold 20px Arial;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #38604a;
+      }
+      aside .pill {
+        font-size: 21px;
+      }
+      aside span {
+        opacity: 0.7;
+        font-size: 17px;
+      }
+      footer {
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+      }
+      footer.pill {
+        gap: 11px;
+        height: 57px;
+        padding: 0 25px;
+        font-size: 16px;
+      }
+      i,
+      b {
+        font: 900 17px Arial;
+        border-radius: 50%;
+        width: 29px;
+        height: 29px;
+        background: #48aaff;
+        color: #102f47;
+        box-shadow:
+          inset 0 -3px #0003,
+          inset 0 2px #fff5;
+        margin-left: 14px;
+      }
+      i:first-child {
+        margin-left: 0;
+        background: #fffae0;
+        font-size: 13px;
+      }
+      i:nth-child(3) {
+        background: #8ae653;
+        color: #194721;
+      }
+      b {
+        background: transparent;
+        color: #fff9db;
+        border: 2px solid;
+        border-radius: 8px;
+        font-size: 14px;
+        width: 31px;
+        height: 23px;
+        margin: 0;
+      }
+      em {
+        height: 24px;
+        width: 1px;
+        background: #fff5;
+        margin: 0 9px;
+      }
+      .marker {
+        position: fixed;
+        pointer-events: none;
+        transform: translate(-50%, -100%);
+        color: white;
+        font: 1000 15px Arial;
+        text-shadow: 0 2px 3px #19271bb0;
+        -webkit-text-stroke: 3px #19362d;
+        paint-order: stroke;
+      }
+      .marker:after {
+        content: '';
+        display: block;
+        margin: 3px auto;
+        border: 7px solid transparent;
+        border-top: 8px solid var(--c);
+        filter: drop-shadow(0 2px 1px #0006);
+      }
+      dialog {
+        color: inherit;
+        padding: 30px 42px;
+        border-radius: 26px;
+        line-height: 1.6;
+        font-size: 16px;
+      }
+      dialog::backdrop {
+        background: #0d292968;
+        backdrop-filter: blur(5px);
+      }
+      dialog button {
+        width: 100%;
+        margin-top: 12px;
+        font-size: 16px;
+      }
+      h2 {
+        font: bold 32px Georgia;
+        margin: 0;
+      }
+      #status {
+        color: #ffe086;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg width="51" height="60" viewBox="0 0 52 60" fill="#ffe189">
+        <path
+          d="M25 58Q13 26 50 3Q56 36 31 43L41 18Q28 36 25 58M19 45Q1 40 1 15Q20 20 20 35L9 25Z"
+        />
+        <path
+          d="M15 0Q15 9 24 10Q15 11 15 20Q14 11 6 10Q14 9 15 0"
+          fill="white"
+        />
+      </svg>
+      <div>
+        <small>TRAINING GROUNDS</small>
+        <h1>Bramble Grove</h1>
+      </div>
+    </header>
+    <aside>
+      <div class="pill">
+        <svg width="27" height="34" viewBox="0 0 28 36">
+          <path
+            d="M14 1 27 16 14 35 1 16Z"
+            fill="#ffa710"
+            stroke="#fff5a1"
+            stroke-width="2"
+          />
+          <path fill="#fff790" d="M14 2 2 16H26Z" />
+          <path fill="#ffda24" d="M14 2 8 16 14 34 20 16Z" />
+          <path fill="white" d="M14 2 8 16H3Z" /></svg
+        ><strong id="score">0</strong><span>/ 8</span>
+      </div>
+      <button id="pause" aria-label="Pause and controls">❚❚</button>
+    </aside>
+    <footer class="pill">
+      <i>LS</i>Move<i>X</i>Attack<i>A</i>Jump<em></em><b>☰</b
+      ><span id="join">Join</span>
+    </footer>
+    <dialog>
+      <h2>Game paused</h2>
+      <p>Collect all eight crystals and practice on the straw guards.</p>
+      <p>
+        Xbox &nbsp; · &nbsp; Left stick to move, X to swing, A to jump<br />Keyboard
+        &nbsp; · &nbsp; WASD or arrows, X to swing, Space to jump<br />Hold jump
+        for height. Tap attack in rhythm for a combo.
+      </p>
+      <p>
+        Press Menu on another gamepad to join (up to four).<br />Esc or player
+        one's Menu toggles pause.
+      </p>
+      <div id="status"></div>
+      <button id="resume">Resume</button
+      ><button id="reset">Restart practice</button>
+    </dialog>
+    <script type="importmap">
+      { "imports": { "three": "./node_modules/three/build/three.module.js" } }
+    </script>
+    <script type="module" src="./game.js"></script>
+  </body>
+</html>
