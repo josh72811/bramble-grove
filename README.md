@@ -2,6 +2,14 @@
 
 A Three.js island defense game for one to four local players on desktop. Run `npm start` and open [the grove](http://127.0.0.1:5173/) in Chrome or Edge. On Windows you can also double-click **Play Bramble Grove.cmd**. Leave the server running during play. A fresh checkout needs Node.js 20 or later and `npm ci`.
 
+## Deploy to GitHub Pages
+
+Once, select **GitHub Actions** as the source in [Settings → Pages](https://github.com/josh72811/bramble-grove/settings/pages). Include `.github/workflows/pages.yml` in the first commit on `main`.
+
+After committing your changes on `main`, run `npm run deploy`. This pushes local commits on `main` to `origin`. Every new push to that branch starts the [Pages workflow](https://github.com/josh72811/bramble-grove/actions/workflows/pages.yml). Uncommitted edits stay local. If the branch is already up to date, use **Run workflow** on GitHub to redeploy the same commit.
+
+The [live game](https://josh72811.github.io/bramble-grove/) updates when the workflow finishes.
+
 ## Elder Sapling
 
 The island opens with the group assembled. Choose classes, then press Enter or P1 A to begin. Keep the sapling alive through five waves. Thumpers close in from the rim, Spitters fire from range, and Swoops fly in from beyond the camera. Purple arrows point to enemies outside the view.
