@@ -1,6 +1,116 @@
+import { Group, Vector3 } from 'three'
+import { createSwordsman } from './swordsman.js'
+import { createHero } from './heroes.js'
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { classes, contains, castArea, contact, drawStage } from './classes.js'
+
+for (const hero of Object.values(classes)) {
+  assert.equal(hero.specialCD, 8)
+  assert.equal(hero.ultimateCD, 20)
+}
+
+assert.deepEqual(
+  [0.149, 0.15, 0.299, 0.30, 0.38, 0.381, 1].map(drawStage),
+  ['drawing', 'ready', 'ready', 'perfect', 'perfect', 'late', 'late'],
+)
+
+// Check a rotated rectangle, including the rear and both lateral boundaries.
+const area = castArea(
+  { x: 2, z: 3, y: 0, angle: Math.PI / 2 },
+  classes.swordsman.casts.special,
+)
+const elevated = { x: 4, z: 3, bodyOffset: 2.32, hitHeight: 1.2 }
+assert(!contains(area, elevated))
+assert(contains({ ...area, y: 1 }, elevated))
+assert(contains(area, { x: 7.79, z: 1.31 }))
+assert(contains(area, { x: 2.01, z: 4.69 }))
+for (const [x, z] of [
+  [2.01, 4.71],
+  [7.79, 5.31],
+  [1.99, 3],
+  [7.81, 3],
+  [4, 1.29],
+  [4, 4.71],
+]) {
+  assert(!contains(area, { x, z }))
+}
+// Backpedaling after firing can run the Archer's stride through zero in reverse.
+{
+  const root = new Group()
+  const pose = createHero(root, 0xff5422, 'archer')
+  const player = { ground: true, vy: 0, angle: 0, combo: 0 }
+  for (let frame = 0; frame <= 120; frame++) {
+    player.phase = -frame * 17 / 120
+    pose(player, 1, 0, false, frame / 120)
+    root.updateMatrixWorld()
+    root.traverse(part => assert(part.matrixWorld.elements.every(Number.isFinite)))
+  }
+}
+// Check the animated blade in hero space, including its diamond cross-section.
+{
+  const root = new Group()
+  const pose = createSwordsman(root, 0xff5422)
+  const blade = root.getObjectByName('Blade')
+  function heightAt(progress, x, z) {
+    pose(
+      {
+        cast: { type: 'special', progress },
+        phase: 0,
+        ground: true,
+        vy: 0,
+        angle: 0,
+      },
+      0,
+      0,
+      false,
+      progress,
+    )
+    return blade.localToWorld(new Vector3(x, 0, z - 0.245)).y
+  }
+  const raised = heightAt(0.54, 0, 1.72)
+  assert(
+    heightAt(0.64, 0, 1.72) > raised + 0.65,
+    'Smash should rise on takeoff',
+  )
+  const edge = heightAt(contact, 0.148, 1.34)
+  assert(Math.abs(edge) < 0.06, 'Lower cutting edge misses ground')
+  assert(heightAt(contact, -0.148, 1.34) > edge + 0.8, 'Sword lands flat')
+  assert(heightAt(contact, 0, 1.72) > edge, 'Tip hits before edge')
+}
+{
+  const root = new Group()
+  const pose = createSwordsman(root, 0xff5422)
+  const blade = root.getObjectByName('Blade')
+  const spec = classes.swordsman.casts.ultimate
+  const tip = new Vector3()
+  for (let n = 0; n <= spec.turns * 4; n++) {
+    const time = spec.windup + (spec.turnTime * n) / 4
+    pose(
+      {
+        cast: { type: 'ultimate', progress: time / spec.duration },
+        phase: 0,
+        ground: true,
+        vy: 0,
+        angle: 0,
+      },
+      0,
+      0,
+      false,
+      time,
+    )
+    blade.localToWorld(tip.set(0, 0, 1.72 - 0.245))
+    const angle = spec.startAngle + (n * Math.PI) / 2
+    assert(
+      Math.hypot(
+        tip.x - spec.radius * Math.sin(angle),
+        tip.z - spec.radius * Math.cos(angle),
+      ) < 0.16,
+      'Spin tip and sweep misaligned',
+    )
+  }
+}
 const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--enable-unsafe-swiftshader'],
@@ -16,11 +126,11 @@ try {
       body:
         source +
         `
- window.sim={players,guards,keys,move,pads,dialog,renderer,scene,cam,crystals}
+ window.sim={defense,players,guards,keys,move,pads,dialog,renderer,scene,cam,crystals,updateArchery,shot,arrow,aimLine,context:()=>sound,tone,combat,hud,setClass}
  `,
     })
   })
-  await page.goto('http://127.0.0.1:5173')
+  await page.goto('http://127.0.0.1:5173/?practice')
   await page.waitForFunction(() => window.sim?.renderer.info.render.calls > 0)
   await page.screenshot({ path: 'check.jpg' })
   const result = await page.evaluate(() => {
@@ -28,7 +138,7 @@ try {
       window.sim
     const pad = (index) => ({
       index,
-      axes: [0, 0],
+      axes: [0, 0, 0, 0],
       buttons: Array.from({ length: 16 }, () => ({ pressed: false })),
     })
     const fake = [pad(0)]
@@ -39,6 +149,66 @@ try {
     const tick = (n) => {
       for (let i = 0; i < n; i++) move(p, g, 1 / 120)
     }
+    const { shot, arrow, aimLine, updateArchery } = window.sim
+    const age = p.root.getObjectByName('Buckler').userData.impactAge
+    const practice = (input, degrees = 0) => {
+      const before = p.hp
+      p.reaction = 0
+      p.blocking = false
+      shot.delay = 1
+      shot.remaining = 0
+      const aim =
+        Math.atan2(guards[0].x - p.x, guards[0].z - p.z) +
+        (degrees * Math.PI) / 180
+      p.angle = aim
+      g.buttons[1].pressed = input === 'pad'
+      if (input === 'keyboard') keys.add('KeyB')
+      let aimed = false,
+        fired = false
+      for (let i = 0; i < 240; i++) {
+        tick(1)
+        if (p.angle !== aim) throw new Error('Guard changed facing')
+        updateArchery(1 / 120)
+        aimed ||= aimLine.visible
+        fired ||= arrow.visible
+        if (p.reaction > 0) break
+      }
+      tick(22)
+      const result =
+        aimed && fired && p.reaction > 0
+          ? p.blocked
+            ? 'block'
+            : 'hit'
+          : 'miss'
+      if (age.value < 0.54 !== (result === 'block'))
+        throw new Error('Unexpected shield ripple')
+      if (before - p.hp !== (result === 'block' ? 0 : 1))
+        throw Error('Incorrect arrow damage')
+      tick(46)
+      if (age.value < 0.54) throw new Error('Shield ripple did not fade')
+      keys.clear()
+      g.buttons[1].pressed = false
+      return result
+    }
+    const archery = [
+      practice('none'),
+      practice('pad', 45),
+      practice('pad', 46),
+      practice('keyboard'),
+      practice('pad', 180),
+    ]
+    const setRange = (id, value) => {
+      const input = document.getElementById(id)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    setRange('arc', 60)
+    setRange('radius', 1.7)
+    const narrow = practice('pad', 31)
+    const edge = practice('pad', 30)
+    const radius = Math.hypot(arrow.position.x - p.x, arrow.position.z - p.z)
+    setRange('arc', 90)
+    setRange('radius', 1.2)
     const jump = (frames) => {
       g.buttons[0].pressed = true
       let high = 0
@@ -69,6 +239,52 @@ try {
     g.buttons[2].pressed = true
     tick(3)
     const combo = p.combo
+    g.buttons[2].pressed = false
+    tick(35)
+    g.buttons[2].pressed = true
+    tick(22)
+    const finisher = p.combo === 2 && p.struck
+    g.buttons[2].pressed = false
+    tick(55)
+    p.x = -1
+    p.z = 0
+    g.axes[0] = 1
+    tick(24)
+    const releaseX = p.x
+    g.axes[0] = 0
+    tick(10)
+    const coast = p.x - releaseX
+    const stopped = p.vx === 0
+    g.axes[0] = 1
+    tick(24)
+    g.axes[0] = -1
+    tick(8)
+    const reversed = p.vx < 0
+    g.axes[0] = 0
+    tick(10)
+    const checkReach = (strike, distance, facing) => {
+      const target = guards[0]
+      target.hit = 0
+      target.hp = target.maxHp
+      target.respawn = 0
+      p.x = target.x - distance
+      p.z = target.z
+      p.angle = (facing * Math.PI) / 2
+      p.chain = strike ? 0.5 : 0
+      p.combo = strike - 1
+      g.buttons[2].pressed = true
+      tick(21)
+      g.buttons[2].pressed = false
+      tick(48)
+      if (target.hit && target.maxHp - target.hp !== (strike === 2 ? 2 : 1))
+        throw Error('Wrong sword damage')
+      return target.hit > 0
+    }
+    const reach = [0, 1, 2].map((strike) => [
+      checkReach(strike, 3.7, 1),
+      checkReach(strike, 4, 1),
+      checkReach(strike, 2.6, -1),
+    ])
     p.x = -2.2
     p.z = 3.6
     tick(1)
@@ -85,6 +301,10 @@ try {
     g.buttons[9].pressed = true
     pads()
     return {
+      archery,
+      narrow,
+      edge,
+      radius,
       short,
       full,
       drift,
@@ -92,6 +312,11 @@ try {
       run,
       hit,
       combo,
+      finisher,
+      coast,
+      stopped,
+      reversed,
+      reach,
       collected,
       paused,
       resumed: !dialog.open,
@@ -102,8 +327,22 @@ try {
   console.log(result)
   assert.deepEqual(errors, [])
   assert.deepEqual(result.ids, [0, 1, 2, 3])
+  assert.deepEqual(result.archery, ['hit', 'block', 'hit', 'block', 'hit'])
+  assert(
+    result.narrow === 'hit' &&
+      result.edge === 'block' &&
+      result.radius <= 1.7 &&
+      result.radius > 1.64,
+  )
+  assert.deepEqual(result.reach, [
+    [true, false, false],
+    [true, false, false],
+    [true, false, true],
+  ])
   assert(result.short < result.full && result.full > 1.9)
   assert(result.drift === 0 && result.walk > 0 && result.run > result.walk)
+  assert(result.finisher && result.stopped && result.reversed)
+  assert(result.coast >= 0 && result.coast < 0.22)
   assert(
     result.hit > 0 &&
       result.combo === 1 &&
@@ -111,13 +350,918 @@ try {
       result.resumed &&
       result.collected,
   )
+  await page.mouse.click(400, 300)
+  await page.waitForFunction(() => window.sim.context()?.state === 'running')
+  await page.evaluate(async () => {
+    const { context, dialog, pads } = window.sim
+    const menu = navigator.getGamepads()[0].buttons[9]
+    menu.pressed = false
+    pads()
+    Object.defineProperty(document, 'hasFocus', {
+      configurable: true,
+      value: () => false,
+    })
+    window.dispatchEvent(new Event('blur'))
+    await context().suspend()
+    if (!dialog.open) throw Error('Game did not pause on blur')
+    delete document.hasFocus
+    window.dispatchEvent(new Event('focus'))
+    menu.pressed = true
+    pads()
+  })
+  await page.waitForFunction(
+    () => !window.sim.dialog.open && window.sim.context().state === 'running',
+  )
+  const peak = await page.evaluate(async () => {
+    const { context, tone } = window.sim
+    const ctx = context()
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 8192
+    const gain = ctx.createGain.bind(ctx)
+    ctx.createGain = () => {
+      const node = gain()
+      node.connect(analyser)
+      return node
+    }
+    tone(440, 0.5)
+    delete ctx.createGain
+    await new Promise((done) => setTimeout(done, 80))
+    const data = new Float32Array(analyser.fftSize)
+    analyser.getFloatTimeDomainData(data)
+    return Math.max(...data)
+  })
+  assert(peak > 0.001, 'Silent tone after controller resume')
+  console.log('Audio peak after resume', peak)
+  await page.evaluate(() => {
+    const { combat, guards, scene, cam } = window.sim
+    const sparks = () => scene.getObjectsByProperty('name', 'Gold sparks')
+    combat.draw(0.3, cam)
+    for (const g of guards) Object.assign(g, { hp: g.maxHp, respawn: 0 })
+    combat.damage(guards[0], 1)
+    combat.damage(guards[1], 1, { heavy: true })
+    combat.draw(0.05, cam)
+    if (guards[0].bar.textContent || guards[0].bar.children.length !== 1)
+      throw Error('Enemy health must be fill only')
+    const [light, heavy] = sparks()
+    if (!light || !heavy || heavy.scale.x <= light.scale.x)
+      throw Error('Missing or undersized heavy hit effect')
+    combat.draw(0.22, cam)
+    if (sparks().length !== 1 || sparks()[0] !== heavy) throw Error('Spark timing')
+    combat.draw(0.1, cam)
+    if (sparks().length) throw Error('Lingering sparks')
+  })
+  const results = await page.evaluate((contact) => {
+    const { combat, hud, players, move, guards, pads, setClass } = window.sim
+    const p = players[0],
+      pad = navigator.getGamepads()[0]
+    const check = (v, message) => {
+      if (!v) throw Error(message)
+    }
+    const step = (n) => {
+      for (let i = 0; i < n; i++) {
+        move(p, pad, 1 / 120, i === n - 1)
+        combat.step(1 / 120)
+      }
+    }
+    function tap(...buttons) {
+      for (const b of buttons) pad.buttons[b].pressed = true
+      step(1)
+      for (const b of buttons) pad.buttons[b].pressed = false
+      step(1)
+    }
+    function reset() {
+      Object.assign(p, {
+        x: 1.3,
+        z: 0.6,
+        y: 0.03,
+        angle: Math.PI / 2,
+        ground: true,
+        attack: 0,
+        chain: 0,
+        specialCD: 0,
+        ultimateCD: 0,
+      })
+      for (const t of guards)
+        Object.assign(t, {
+          hp: t.maxHp,
+          respawn: 0,
+          rise: 0,
+          altitude: 0,
+          freeze: 0,
+          hit: 0,
+        })
+    }
+    function select(button) {
+      pad.buttons[button].pressed = true
+      pads()
+      pad.buttons[button].pressed = false
+      pads()
+    }
+    const out = []
+    for (const kind of ['swordsman', 'archer', 'wizard']) {
+      if (p.kind !== kind) {
+        select(8)
+        check(hud.picking, 'Class picker did not open')
+        select(15)
+        select(0)
+        check(p.kind === kind && !hud.picking, 'Picker did not select ' + kind)
+      }
+      reset()
+      if (kind === 'archer') {
+        const path = () => window.sim.scene.getObjectByName('Arrow path')
+        pad.axes[2] = 0.18
+        pad.buttons[2].pressed = true
+        step(40)
+        check(!path() && !p.draw, 'X or stick drift started a draw')
+        pad.buttons[2].pressed = false
+        pad.axes[2] = 1
+        step(10)
+        pad.axes[2] = 0
+        step(40)
+        check(!path() && !p.draw && guards[0].hp === 3, 'Early stick release fired')
+        // A deliberate turn at full extension followed by an opposite rebound.
+        pad.axes[2] = -1
+        step(23)
+        check(p.angle === -Math.PI / 2, 'Initial bow aim')
+        pad.axes[2] = 1
+        step(12)
+        check(p.angle === Math.PI / 2, 'Intentional reversal ignored')
+        pad.axes[2] = 0.52
+        pad.axes[3] = 0.32
+        step(2)
+        pad.axes[2] = -0.48
+        pad.axes[3] = 0
+        step(3)
+        check(path().rotation.y === Math.PI / 2 && p.draw.stage === 'perfect',
+          'Stick rebound redirected the guide or reset timing')
+        pad.axes[2] = 0
+        step(1)
+        pad.axes[2] = -0.42
+        step(3)
+        check(!p.draw && p.angle === Math.PI / 2, 'Post-release rebound changed aim')
+        pad.axes[2] = 0
+        step(40)
+        check(guards[0].hp === 0, 'Remembered perfect arrow missed')
+        reset()
+        pad.axes[3] = -0.55
+        step(6)
+        check(p.angle === Math.PI || p.angle === -Math.PI, 'Stale aim on partial draw')
+        pad.axes[3] = 0
+        step(1)
+        reset()
+        const start = { x: p.x, z: p.z }
+        p.vx = 6.7
+        pad.axes[0] = -1
+        pad.axes[2] = 1
+        step(17)
+        check(p.x === start.x && p.z === start.z && !p.vx, 'Moved while drawing')
+        check(p.label.dataset.draw === 'drawing' && path()?.children[0].scale.y < 1.3,
+          'Missing charge or path through target')
+        step(1)
+        check(p.label.dataset.draw === 'ready', 'Draw should take 0.15 seconds')
+        pad.axes[2] = 0
+        pad.axes[3] = 1
+        step(12)
+        check(p.x === start.x && p.z === start.z && Math.abs(p.angle) < 0.2, 'Aim in place')
+        pad.axes[3] = 0
+        pad.axes[2] = 1
+        step(52)
+        pad.axes[0] = 0
+        check(p.label.dataset.draw === 'late' && guards[0].hp === 3, 'Auto-fired while aiming')
+        pad.buttons[0].pressed = true
+        step(42)
+        check(path().position.y > 2.4 && path().children[0].scale.y > 3,
+          'Jump did not raise the path above the dummy')
+        pad.buttons[0].pressed = false
+        step(65)
+        pad.axes[2] = 0.25
+        step(1)
+        check(p.draw && p.angle === Math.PI / 2, 'Stick release hysteresis')
+        pad.axes[2] = 0
+        pad.axes[0] = -1
+        step(1)
+        pad.axes[0] = 0
+        check(p.angle === Math.PI / 2, 'Left stick redirected released arrow')
+        check(!path() && !p.draw && !p.label.dataset.draw, 'Arrow guide after release')
+        pad.axes[0] = -1
+        const phase = p.phase
+        step(23)
+        check(p.phase < phase && Math.sin(p.angle) > 0.99, 'Archer backpedal after shot')
+        step(2)
+        check(Math.sin(p.angle) < 0.99, 'Archer did not start turning after 0.2 seconds')
+        step(20)
+        check(guards[0].hp === 2, 'Late arrow damage')
+        check(Math.sin(p.angle) < -0.98, 'Archer did not turn to follow movement')
+        pad.axes[0] = 0
+        step(12)
+        reset()
+        pad.buttons[7].pressed = true
+        step(18)
+        check(p.draw && guards[0].hp === 3, 'RT did not draw the bow')
+        pad.buttons[7].pressed = false
+        step(45)
+        check(!p.draw && guards[0].hp === 2, 'RT release without stick aim')
+        reset()
+        p.angle = 0
+        pad.axes[2] = 1
+        pad.buttons[7].pressed = true
+        step(36)
+        pad.buttons[7].pressed = false
+        step(45)
+        check(!p.draw && !guards[0].hp, 'RT perfect release with stick held')
+        pad.axes[2] = 0
+        step(1)
+        check(p.attack <= 0, 'Stick release fired again after RT')
+        for (const frames of [18, 35, 46, 36, 45]) {
+          reset()
+          combat.draw(1, window.sim.cam)
+          pad.axes[2] = 1
+          step(frames)
+          const perfect = frames >= 36 && frames <= 45
+          check((p.label.dataset.draw === 'perfect') === perfect, 'Perfect meter window')
+          pad.axes[2] = 0
+          step(1)
+          check(!!window.sim.scene.getObjectByName('Perfect release') === perfect,
+            'Perfect release flash')
+          step(42)
+          check(guards[0].hp === (perfect ? 0 : 2), 'Shot damage at frame ' + frames)
+          const label = document.querySelector('.damage-number.critical')
+          check(perfect ? label?.textContent === '3' : !label, 'Critical label')
+        }
+      } else if (kind === 'wizard') {
+        p.angle = 0
+        pad.axes[0] = 1
+        pad.axes[2] = -1
+        step(18)
+        check(p.attack <= 0 && p.x > 1.3 && Math.abs(p.angle - Math.PI / 2) < 0.03,
+          'Wizard should face left-stick movement')
+        pad.axes[0] = 0
+        const facing = p.angle
+        tap(2)
+        step(4)
+        pad.axes[2] = 0
+        check(p.attack > 0 && p.angle === facing, 'Right stick redirected Firebolt')
+      } else tap(2)
+      step(95)
+      const primary = guards[0].maxHp - guards[0].hp
+      check(primary === { swordsman: 1, archer: 3, wizard: 2 }[kind], kind + ' primary')
+      reset()
+      tap(3)
+      if (kind === 'swordsman') {
+        check(
+          !p.cast && Math.abs(p.specialCD - 0.6) < 0.001,
+          'Missing cancel cooldown',
+        )
+        tap(3)
+        check(!p.cast, 'Recast during cancel cooldown')
+        step(72)
+        pad.buttons[3].pressed = true
+        step(1)
+      }
+      const aim = p.angle,
+        origin = p.x
+      pad.axes[0] = -1
+      step(50)
+      check(
+        p.cast?.type === 'special' &&
+          p.angle === aim &&
+          (kind === 'swordsman'
+            ? p.x < origin - 0.7 &&
+              p.x > origin - 0.9 &&
+              Math.abs(p.vx + 6.7 * 0.3) < 0.001 &&
+              !p.blocking &&
+              p.cast.area.x === p.x &&
+              p.cast.marker.root.position.x === p.x
+            : p.x === origin) &&
+          guards[0].hp === 3,
+        kind + ' locked charge',
+      )
+      pad.axes[0] = 0
+      if (kind === 'archer') {
+        const marker = p.cast.marker.root
+        pad.axes[3] = -1
+        step(8)
+        check(p.angle === Math.PI && marker.rotation.y === p.angle &&
+          p.cast.area.angle === p.angle && p.x === origin, 'Fan steering')
+        pad.axes[3] = 0
+        step(3)
+        check(p.angle === Math.PI && !p.draw, 'Centered fan lost aim')
+        pad.axes[2] = 1
+        step(6)
+        check(p.angle === aim && marker.rotation.y === aim, 'Fan re-aim')
+      }
+      step(
+        Math.ceil(
+          (p.cast.area.duration * contact -
+            p.cast.progress * p.cast.area.duration) *
+            120,
+        ) + 7,
+      )
+      pad.buttons[3].pressed = false
+      if (kind === 'archer') {
+        const arrows = window.sim.scene.getObjectsByProperty('name', 'Arrow')
+        check(arrows.length === 7, 'Fan did not launch seven arrows')
+        arrows.forEach((arrow, i) => check(
+          Math.abs(arrow.rotation.y - aim - (i - 3) * Math.PI / 30) < 1e-6,
+          'Fan angle or spread'))
+        step(50)
+        check(!p.draw && !p.cast, 'Holding fan aim started Quick Shot')
+        pad.axes[2] = 0
+        step(1)
+      }
+      const special = guards[0].maxHp - guards[0].hp
+      check(special === (kind === 'wizard' ? 2 : 3) &&
+        guards[1].hp === 3, kind + ' special shape')
+      if (kind === 'archer') check(!guards[2].hp, 'Fan missed outer target')
+      if (kind === 'swordsman') check(guards[0].altitude > 0, 'No knockup')
+      if (kind === 'wizard') check(guards[0].freeze > 0, 'No freeze')
+      step(110)
+      tap(3)
+      check(
+        !p.cast && p.specialCD > 0 && guards[0].hp === 3 - special,
+        'Special cooldown or duplicate hit',
+      )
+      reset()
+      tap(4)
+      check(!p.cast, 'Single bumper activated ultimate')
+      if (kind === 'swordsman') {
+        // Use durable targets to detect accidental repeat hits across all eight turns.
+        for (const t of guards) t.hp = t.maxHp = 9
+        tap(4, 5)
+        check(!p.cast && p.ultimateCD === 0.6 && !p.specialCD, 'Early ultimate release')
+        step(74)
+        pad.buttons[4].pressed = pad.buttons[5].pressed = true
+        step(75)
+        check(p.cast?.charging && !p.ultimateCD, 'Missing ultimate hold')
+        check(
+          guards[0].hp === 9 && guards[1].hp === 9,
+          'Windup dealt damage',
+        )
+        // Face east. Sample just after a quarter turn, before the second
+        // target at ~120 degrees is reached by the advancing blade.
+        step(3)
+        pad.buttons[4].pressed = pad.buttons[5].pressed = false
+        check(!p.cast.charging && p.ultimateCD > 0 && p.cast.area.radius === 4 && p.cast.area.duration === 4.8,
+          'Spin did not start at full charge')
+        pad.axes[0] = 1
+        pad.axes[1] = -1
+        step(16)
+        check(p.x > 1.6 && p.z < 0.3 && p.cast.area.x === p.x && p.cast.area.z === p.z,
+          'Spin did not follow movement')
+        check(
+          guards[0].hp === 6 && guards[1].hp === 9,
+          'Blade sweep timing',
+        )
+        step(44)
+        pad.axes[0] = pad.axes[1] = 0
+        step(25)
+        check(
+          guards[0].hp === 6 && guards[1].hp === 6,
+          'Second sweep timing',
+        )
+        step(400)
+        check(p.cast && p.cast.progress < 1, 'Extended spin ended early')
+        step(25)
+        check(
+          !p.cast &&
+            guards[0].hp === 6 &&
+            guards[1].hp === 6 &&
+            guards[2].hp === 9,
+          'Spin reach or hit count',
+        )
+      } else if (kind === 'archer') {
+        p.angle = -Math.PI / 2
+        tap(4, 5)
+        hud.update()
+        check(p.rapid > 4.9 && !p.cast && !players[1].rapid, 'Rapid Fire activation')
+        combat.draw(1 / 60, window.sim.cam)
+        const icon = document.querySelector('.rapid-target')
+        check(icon && !icon.hidden, 'Missing Rapid Fire target')
+        const cam = window.sim.cam
+        const center = guards[0].center.getWorldPosition(guards[0].g.position.clone()).project(cam)
+        const box = icon.getBoundingClientRect()
+        check(Math.abs(box.left + box.width / 2 - (1 + center.x) * innerWidth / 2) < 1 &&
+          Math.abs(box.top + box.height / 2 - (1 - center.y) * innerHeight / 2) < 1 &&
+          box.width === 48 && box.height === 48 &&
+          getComputedStyle(icon).color === 'rgb(255, 48, 55)', 'Rapid Fire target appearance')
+        const zoomed = cam.clone()
+        zoomed.zoom *= 1.5
+        zoomed.updateProjectionMatrix()
+        combat.draw(1 / 60, zoomed)
+        check(icon.getBoundingClientRect().width === box.width, 'Rapid Fire target resized with zoom')
+        combat.draw(1 / 60, cam)
+        const firstX = parseFloat(icon.style.left)
+        pad.axes[2] = -1
+        step(1)
+        pad.axes[2] = 0
+        step(19)
+        check(guards[0].hp === 2 && !p.draw, 'Nearest target or rapid damage')
+        tap(7)
+        step(11)
+        check(!window.sim.scene.getObjectByName('Arrow'), 'Rapid shot before delay')
+        step(3)
+        check(window.sim.scene.getObjectByName('Arrow'), 'Buffered rapid shot missing')
+        step(30)
+        tap(2)
+        step(19)
+        check(!guards[0].hp && guards[1].hp === 3, 'Repeated rapid shots')
+        combat.draw(1 / 60, window.sim.cam)
+        const midX = parseFloat(icon.style.left)
+        combat.draw(0.3, window.sim.cam)
+        check(firstX < midX && midX < parseFloat(icon.style.left), 'Target did not interpolate')
+        tap(2)
+        step(70)
+        check(guards[1].hp === 2 && guards[2].hp === 3, 'Rapid Fire retarget')
+        pad.axes[0] = -1
+        const before = p.x
+        step(20)
+        pad.axes[0] = 0
+        check(p.x < before - 0.5, 'Rapid movement locked')
+        step(Math.round(p.rapid * 120) - 1)
+        check(p.rapid > 0, 'Rapid Fire ended early')
+        step(1)
+        check(!p.rapid && !icon.isConnected && p.ultimateCD > 0, 'Rapid Fire expiration')
+        pad.axes[2] = 1
+        step(8)
+        check(p.draw?.stage === 'drawing', 'Normal draw did not return')
+        pad.axes[2] = 0
+        step(2)
+        out.push({ kind, primary, special, rapidDamage: 1 })
+        continue
+      } else {
+        tap(4, 5)
+        check(p.cast?.type === 'ultimate', kind + ' ultimate')
+        step(225)
+      }
+      const ultimate = guards[0].maxHp - guards[0].hp
+      check(
+        ultimate === 3 && guards[1].hp === guards[1].maxHp - 3 && p.ultimateCD > 0,
+        kind + ' area ultimate',
+      )
+      out.push({ kind, primary, special, ultimate })
+      for (const t of guards) t.maxHp = 3
+    }
+    reset()
+    const neighbor = guards[1]
+    const saved = { x: neighbor.x, z: neighbor.z }
+    Object.assign(neighbor, { x: guards[0].x, z: guards[0].z + 1.8 })
+    p.z = guards[0].z + 0.7
+    combat.launch(p)
+    step(35)
+    check(guards[0].hp === 1, 'Firebolt missed a glancing hit')
+    check(neighbor.hp === 2, 'Firebolt splash damage')
+    Object.assign(neighbor, saved)
+    reset()
+    p.x = -5.5
+    combat.launch(p)
+    step(92)
+    const bolt = window.sim.scene.getObjectByName('Firebolt')
+    check(bolt && Math.abs(bolt.position.x - 2.45) < 0.001, 'Firebolt range')
+    combat.draw(0.08, window.sim.cam)
+    check(bolt.scale.x > 0 && bolt.scale.x < 1, 'Missing Firebolt fizzle')
+    combat.draw(0.1, window.sim.cam)
+    step(35)
+    check(!bolt.parent && guards[0].hp === 3, 'Expired Firebolt dealt damage')
+    combat.damage(guards[0], 3)
+    combat.hurt(p, p.hp)
+    check(p.respawn > 0 && guards[0].respawn > 0, 'Death')
+    step(428)
+    check(p.hp === p.maxHp && guards[0].hp === 3 && p.root.visible, 'Respawn')
+    check(
+      players[1].kind === 'swordsman' && players[1].ultimateCD === 0,
+      'Co-op independence',
+    )
+    reset()
+    const ally = players[1]
+    Object.assign(ally, {
+      x: 2,
+      z: 0.6,
+      angle: Math.PI / 2,
+      ground: true,
+      attack: 0,
+    })
+    const hp = ally.hp
+    setClass(ally, 'archer')
+    const other = navigator.getGamepads()[1]
+    other.buttons[3].pressed = true
+    pad.buttons[3].pressed = true
+    for (let i = 0; i < 168; i++) {
+      move(p, pad, 1 / 120, i % 3 === 0)
+      move(ally, other, 1 / 120, i % 3 === 0)
+      combat.step(1 / 120)
+    }
+    check(
+      guards[0].hp === 0 && ally.specialCD > 0 && p.specialCD > 0,
+      'Concurrent fan and frost',
+    )
+    check(
+      ally.hp === ally.maxHp && hp === 15 && p.hp === p.maxHp,
+      'Friendly fire',
+    )
+    other.buttons[3].pressed = pad.buttons[3].pressed = false
+    step(2)
+    reset()
+    setClass(p, 'archer')
+    hud.update()
+    select(8)
+    pad.buttons[1].pressed = true
+    pads()
+    step(1)
+    check(!hud.picking && !p.evade && p.energy === 3, 'Picker cancel spent stamina')
+    pad.buttons[1].pressed = false
+    pads()
+    step(1)
+    check(document.querySelectorAll('.hero:first-child .resource i.full').length === 3, 'Stamina HUD')
+    pad.axes[2] = 1
+    step(40)
+    pad.buttons[1].pressed = true
+    step(1)
+    check(!p.draw && !window.sim.scene.getObjectByName('Arrow path'), 'Roll left aim active')
+    pad.axes[2] = 0
+    const beforeRoll = p.hp
+    combat.hurt(p, 1)
+    check(p.evade && !p.blocking && p.hp === beforeRoll && p.energy === 2, 'Roll protection')
+    step(40)
+    check(p.evade, 'Roll ended before 0.35 seconds')
+    step(1)
+    check(!p.evade && Math.abs(p.x - 2.83) < 0.01 && p.energy > 2, 'Roll collision or repeat')
+    pad.buttons[1].pressed = false
+    step(1)
+    const rollStart = p.x
+    pad.axes[0] = -1
+    tap(1)
+    pad.axes[0] = 0
+    step(40)
+    check(!p.evade && Math.abs(rollStart - p.x - 6) < 0.01, 'Unobstructed roll distance')
+    tap(1)
+    step(40)
+    tap(1)
+    check(!p.evade && p.energy < 1, 'Empty stamina')
+    setClass(p, 'wizard')
+    setClass(p, 'archer')
+    check(p.energy < 1, 'Class switch refilled stamina')
+    step(120)
+    tap(1)
+    check(p.evade && p.energy < 1, 'Stamina recovery')
+    setClass(p, 'wizard')
+    reset()
+    p.energy = 100
+    pad.axes[0] = -1
+    tap(1)
+    pad.axes[0] = 0
+    check(p.x < -2 && !p.blocking && Math.floor(p.energy) === 75, 'Directed blink')
+    step(30)
+    p.energy = 20
+    tap(1)
+    tap(3)
+    tap(4, 5)
+    hud.update()
+    check(!p.evade && !p.cast && !p.specialCD && !p.ultimateCD &&
+      document.querySelector('.hero:first-child .skill-timer').textContent.includes('Low MP'), 'Low mana')
+    for (const [type, cost] of [['special', 35], ['ultimate', 60]]) {
+      p.energy = cost
+      check(combat.startCast(p, type) && p.energy === 0, type + ' mana cost')
+      combat.endCast(p)
+    }
+    p.angle = Math.PI / 2
+    pad.axes[2] = -1
+    other.axes[3] = 1
+    for (let i = 0; i < 20; i++) {
+      move(p, pad, 1 / 120)
+      move(ally, other, 1 / 120)
+    }
+    check(p.angle === Math.PI / 2 && !p.draw && ally.angle === 0 && ally.draw,
+      'Co-op stick aim crossed players')
+    pad.axes[2] = other.axes[3] = 0
+    move(ally, other, 1 / 120)
+    check(!ally.draw && ally.attack > 0, 'P2 release')
+    reset()
+    setClass(p, 'archer')
+    window.sim.keys.add('KeyX')
+    step(36)
+    check(p.draw?.stage === 'perfect', 'Keyboard draw')
+    window.sim.keys.delete('KeyX')
+    step(1)
+    check(!p.draw && p.attack > 0, 'Keyboard release')
+    setClass(p, 'wizard')
+    window.sim.keys.add('KeyX')
+    step(1)
+    window.sim.keys.delete('KeyX')
+    check(p.attack > 0, 'Keyboard Firebolt')
+    return out
+  }, contact)
+  console.log('Combat', results)
+  await page.goto('http://127.0.0.1:5173/?keyboard-test')
+  await page.waitForFunction(() => window.sim?.players.length === 3)
+  await page.evaluate(() => {
+    const { players, pads, move, keys } = window.sim
+    const pad = {
+      index: 0,
+      axes: [1, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false })),
+    }
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] })
+    pads()
+    const [one, two, three] = players
+    if (one.id !== 0 || two.id !== null || three.id !== null)
+      throw Error('Controller routing')
+    const press = (code) =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { code }))
+    const tick = () =>
+      players.forEach((p) => move(p, p === one ? pad : null, 1 / 120))
+    press('KeyA')
+    press('KeyU')
+    for (let i = 0; i < 12; i++) tick()
+    if (!(one.x > one.startX && two.x < two.startX && three.z < three.startZ))
+      throw Error('Simultaneous movement')
+    keys.clear()
+    press('KeyE')
+    press('KeyL')
+    tick()
+    if (!(
+      two.attack > 0 &&
+      two.ground &&
+      three.vy > 0 &&
+      three.attack <= 0 &&
+      one.attack <= 0 &&
+      one.ground
+    ))
+      throw Error('Independent attack and jump')
+    for (const [a, b, action] of [
+      ['KeyQ', 'KeyY', 'special'],
+      ['Digit2', 'Digit7', 'ultimate'],
+    ]) {
+      press(a)
+      if (two.queued !== action || three.queued || one.queued)
+        throw Error('P2 ' + action)
+      press(b)
+      if (three.queued !== action || one.queued) throw Error('P3 ' + action)
+      two.queued = three.queued = null
+    }
+  })
+  await page.evaluate(() => {
+    const { players, move, keys, combat } = window.sim
+    const [, two, three] = players
+    keys.clear()
+    for (const p of [two, three]) {
+      Object.assign(p, { attack: 0, ground: true, y: 0.03, vy: 0, jump: 0 })
+    }
+    function send(type, code) {
+      window.dispatchEvent(new KeyboardEvent(type, { code }))
+    }
+    const tick = (n) => {
+      for (let i = 0; i < n; i++) {
+        for (const p of [two, three]) move(p, null, 1 / 120)
+        combat.step(1 / 120)
+      }
+    }
+    send('keydown', 'KeyQ')
+    send('keydown', 'KeyY')
+    tick(65)
+    if (!two.cast?.marker || !three.cast?.marker)
+      throw Error('Independent charges')
+    send('keyup', 'KeyQ')
+    tick(1)
+    if (two.cast || !two.specialCD || !three.cast?.marker)
+      throw Error('Charge cancellation')
+    tick(10)
+    if (!three.cast?.marker || three.cast.charging) throw Error('Leap failed')
+    send('keyup', 'KeyY')
+    tick(36)
+    if (!three.specialCD || three.cast?.marker)
+      throw Error('Release during leap cancelled hit')
+    send('keydown', 'Digit2')
+    tick(80)
+    send('keyup', 'Digit2')
+    send('keydown', 'KeyD')
+    const startX = two.x
+    tick(20)
+    send('keyup', 'KeyD')
+    if (two.cast?.type !== 'ultimate' || two.cast.charging || two.x <= startX)
+      throw Error('Keyboard ultimate movement after release')
+  })
+  await page.goto('http://127.0.0.1:5173/?keyboard-test')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.evaluate(() => {
+    const { defense, guards, players, combat, move, setClass } = window.sim
+    const [p, ally, third] = players
+    defense.start()
+    for (let i = 0; i < 50; i++) defense.step(1 / 30)
+    const e = guards[0]
+    const tick = () => defense.step(1 / 120)
+    Object.assign(e, { x: 2, z: 0 })
+    Object.assign(p, { x: 7.9, z: 0 })
+    Object.assign(ally, { x: 2, z: 2 })
+    Object.assign(third, { x: 2, z: -1, respawn: 1 })
+    tick()
+    if (e.z <= 0) throw Error('Did not chase nearest living player')
+    ally.z = 9
+    tick()
+    if (e.x <= 2) throw Error('Failed to redirect before tree attack')
+    Object.assign(p, { x: 2.8, z: 0 })
+    e.timer = 0
+    tick()
+    if (p.hp !== p.maxHp - 1 || defense.hp !== 20) throw Error('Player melee')
+    Object.assign(p, { x: 7.1, z: 0 })
+    Object.assign(e, { x: 1.04, z: 0, timer: 0 })
+    tick()
+    p.x = 1.9
+    e.timer = 0
+    tick()
+    if (defense.hp !== 18 || p.hp !== p.maxHp - 1) throw Error('Sapling lock')
+
+    Object.assign(e, { type: 'S', lockedOnTree: false, x: 4, z: 0, timer: 0 })
+    Object.assign(p, { x: 4, z: 2 })
+    for (let i = 0; i < 50; i++) tick()
+    if (p.hp !== p.maxHp - 2 || e.lockedOnTree) throw Error('Spitter aim')
+    p.z = 7
+    e.timer = 0
+    tick()
+    p.z = 2
+    e.timer = 0
+    tick()
+    if (!e.lockedOnTree || Math.cos(e.g.rotation.y) > 0.01)
+      throw Error('Spitter did not commit at launch')
+
+    Object.assign(e, { type: 'F', x: 4, z: 0, hp: 100, lockedOnTree: false })
+    tick()
+    if (e.bodyOffset < 2.1 || Math.abs(e.body.position.y + 0.2 - e.bodyOffset) > 0.001)
+      throw Error('Flyer body and collision height disagree')
+    Object.assign(p, { x: 2.5, z: 0, angle: Math.PI / 2 })
+    const pad = { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }
+    function swing(jump) {
+      pad.buttons[0].pressed = jump
+      pad.buttons[2].pressed = true
+      for (let i = 0; i < 45; i++) {
+        move(p, pad, 1 / 120, false)
+        pad.buttons[2].pressed = false
+      }
+    }
+    swing(false)
+    if (e.hp !== 100 || e.freeze) throw Error('Ground attack hit flyer')
+    swing(true)
+    if (e.hp === 100) throw Error('Jump attack missed flyer')
+    for (const kind of ['wizard', 'archer']) {
+      setClass(p, kind)
+      // Only Quick Shot adjusts elevation to meet the flyer.
+      for (const [y, ground, hit] of [[0.03, true, false], [0.3, false, false],
+        [3, false, false], [1.55, true, true], [2, false, true]]) {
+        const hp = e.hp
+        Object.assign(p, { x: 2, ground, y })
+        combat.launch(p)
+        p.ground = true
+        p.y = 0.03
+        for (let i = 0; i < 40; i++) combat.step(1 / 120)
+        if ((e.hp < hp) !== (kind === 'archer' || hit)) throw Error(kind + ' shot height ' + y)
+      }
+    }
+    pad.buttons[0].pressed = false
+    Object.assign(p, { vx: 0, vy: 0, vz: 0, jump: 0, y: 0.03, ground: true })
+    const aim = n => {
+      for (let i = 0; i < n; i++) {
+        move(p, pad, 1 / 120)
+        combat.step(1 / 120)
+      }
+      combat.draw(1 / 60, window.sim.cam)
+    }
+    const hp = e.hp
+    e.x = 7
+    e.z = 1.5
+    pad.axes[2] = 1
+    aim(10)
+    if (p.draw.pitch || p.draw.flyer) throw Error('Assist changed horizontal aim')
+    e.z = 0.25
+    aim(4)
+    const icon = document.querySelector('.bow-target')
+    if (!icon || icon.hidden || p.draw.pitch <= 0 || p.angle !== Math.PI / 2)
+      throw Error('Missing Swoop guide')
+    guards.push({ enemy: true, type: 'T', hp: 3, x: 3, z: 0.7, altitude: 0 })
+    combat.aimBow(p)
+    guards.pop()
+    if (p.draw.flyer || p.draw.pitch) throw Error('Ignored closer ground enemy')
+    aim(23)
+    pad.axes[2] = 0
+    aim(50)
+    if (icon.isConnected || e.hp !== hp - 3) throw Error('Grounded perfect shot missed')
+    pad.axes[2] = 1
+    aim(20)
+    pad.axes[2] = 0
+    aim(1)
+    e.z = 1.6
+    aim(100)
+    if (e.hp !== hp - 3) throw Error('Quick Shot tracked after release')
+    e.x = 4
+    e.z = 0
+    const before = e.hp
+    if (!combat.startCast(p, 'ultimate')) throw Error('Rapid Fire unavailable')
+    pad.buttons[2].pressed = true
+    move(p, pad, 1 / 120)
+    for (let i = 0; i < 40; i++) {
+      e.z += 0.02
+      combat.step(1 / 120)
+    }
+    if (!p.ground || e.hp !== before - 1) throw Error('Grounded Rapid Fire missed Swoop')
+    setClass(p, 'wizard')
+    if (document.querySelector('.rapid-target')) throw Error('Target survived class switch')
+    setClass(p, 'archer')
+    Object.assign(e, { type: 'T', x: 4, bodyOffset: 0.04, hitHeight: 1.2 })
+    Object.assign(p, { x: 2, z: 0, angle: Math.PI / 2 })
+    for (const [offset, height, hit] of [[0.7, 0.25, true], [0.85, 0.03, false], [0, 0.4, false]]) {
+      e.z = offset
+      p.y = height
+      const hp = e.hp
+      combat.launch(p)
+      for (let i = 0; i < 80; i++) combat.step(1 / 120)
+      if ((e.hp < hp) !== hit) throw Error('Ground shoulder collision ' + [offset, height])
+    }
+  })
+  await page.goto('http://127.0.0.1:5173/?keyboard-test')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.sim.defense.wave === 1)
+  await page.evaluate(() => {
+    const { players, guards, defense, combat, cam } = window.sim
+    const types = new Set()
+    const seen = new Set()
+    for (let i = 0; i < 6000 && !defense.ended; i++) {
+      defense.step(1 / 30)
+      combat.step(1 / 30)
+      for (const enemy of guards) {
+        if (!enemy.hp) continue
+        if (!seen.has(enemy)) {
+          if (enemy.maxHp !== (enemy.type === 'F' ? 1 : 3)) throw Error('Enemy health')
+          types.add(enemy.type)
+          seen.add(enemy)
+          const point = enemy.g.position.clone().project(cam)
+          if (
+            enemy.type === 'F' &&
+            Math.max(Math.abs(point.x), Math.abs(point.y)) < 1
+          )
+            throw Error('Flyer spawned in view')
+          if (enemy.type !== 'F' && Math.hypot(enemy.x, enemy.z) < 6)
+            throw Error('Ground spawn away from rim')
+        }
+        if (Math.hypot(enemy.x, enemy.z) < 4 || enemy.type === 'S' ||
+            players.some(p => Math.hypot(p.x - enemy.x, p.z - enemy.z) < 2))
+          combat.damage(enemy, 3)
+      }
+    }
+    if (
+      !defense.ended ||
+      !defense.hp ||
+      defense.wave !== 5 ||
+      types.size !== 3 ||
+      seen.size < 50
+    )
+      throw Error('Three-player wave sequence')
+  })
+  await page.goto('http://127.0.0.1:5173/')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.evaluate(() => {
+    const { defense, combat, players } = window.sim
+    players[0].x = 10
+    defense.start()
+    for (let i = 0; i < 2400 && !defense.ended; i++) {
+      defense.step(1 / 30)
+      combat.step(1 / 30)
+    }
+    if (!defense.ended || defense.hp) throw Error('Undefended sapling survived')
+  })
+  console.log(
+    'Defense passed multiplayer victory, spawn and solo defeat checks',
+  )
   await page.goto('http://127.0.0.1:5173/swordsman.html')
   await page.waitForSelector('canvas')
-  for (const name of ['Slow motion', 'Walk', 'Run', 'Jump', 'Combo', 'Idle']) {
+  for (const name of [
+    'Slow motion',
+    'Walk',
+    'Run',
+    'Jump',
+    'Combo',
+    'Shield',
+    'Titan Smash',
+    'Oakbreaker',
+    'Archer',
+    'Dodge Roll',
+    'Quick Shot',
+    'Arrow Fan',
+    'Rapid Fire',
+    'Wizard',
+    'Blink',
+    'Firebolt',
+    'Frost Nova',
+    'Starfall',
+    'Idle',
+  ]) {
     const button = page.getByRole('button', { name, exact: true })
     await button.click()
     assert.equal(await button.getAttribute('aria-pressed'), 'true')
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    )
   }
   assert.deepEqual(errors, [])
 } finally {

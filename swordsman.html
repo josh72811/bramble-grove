@@ -25,7 +25,7 @@
     header {
       top: 5vh;
       left: 4vw;
-      pointer-events: none;
+      z-index: 1;
     }
     small {
       letter-spacing: 3px;
@@ -34,7 +34,7 @@
     }
     h1 {
       font: bold clamp(28px, 4vw, 52px) Georgia;
-      margin: 5px 0;
+      margin: 5px 0 12px;
     }
     a {
       top: 5vh;
@@ -49,13 +49,24 @@
       left: 50%;
       transform: translateX(-50%);
       text-align: center;
-      white-space: nowrap;
+      width: calc(100% - 36px);
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .choices {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      justify-content: center;
+      pointer-events: auto;
     }
     button {
       cursor: pointer;
       border: 0;
       font: inherit;
-      padding: 10px 20px;
+      padding: 9px 16px;
       border-radius: 24px;
       background: #fff7e7;
       color: inherit;
@@ -67,24 +78,61 @@
     button:hover {
       box-shadow: 0 0 0 2px #a84323;
     }
+    #classes {
+      justify-content: start;
+      font-size: 13px;
+    }
+    #classes button {
+      padding: 6px 12px;
+    }
+    #speed {
+      box-shadow: inset 0 0 0 1px #92351770;
+    }
     p {
       font-size: 13px;
       opacity: 0.8;
+      margin: 0;
+    }
+    @media (max-height: 690px), (max-width: 920px) {
+      button {
+        font-size: 13px;
+        padding: 7px 11px;
+      }
+      header {
+        top: 3vh;
+      }
+      nav {
+        bottom: 2vh;
+      }
+      h1 {
+        font-size: 30px;
+      }
     }
   </style>
   <header>
     <small>BRAMBLE GROVE</small>
     <h1>Swordsman</h1>
+    <div
+      id="classes"
+      class="choices"
+      role="group"
+      aria-label="Character class"
+    ></div>
   </header>
   <a href="/">Play in the grove →</a>
   <nav>
     <p>Drag to rotate · Scroll to zoom</p>
-    <button aria-pressed="true">Idle</button>
-    <button>Walk</button>
-    <button>Run</button>
-    <button>Jump</button>
-    <button>Combo</button>
-    <button id="speed" aria-pressed="false">Slow motion</button>
+    <div id="actions" class="choices" role="group" aria-label="Animation">
+      <button data-mode="idle" aria-pressed="true">Idle</button>
+      <button data-mode="walk">Walk</button>
+      <button data-mode="run">Run</button>
+      <button data-mode="jump">Jump</button>
+      <button data-mode="primary">Combo</button>
+      <button data-mode="block">Block</button>
+      <button data-mode="special"></button>
+      <button data-mode="ultimate"></button>
+      <button id="speed" aria-pressed="false">Slow motion</button>
+    </div>
   </nav>
   <script type="importmap">
     { "imports": { "three": "./node_modules/three/build/three.module.js" } }
@@ -92,7 +140,8 @@
   <script type="module">
     import * as T from 'three'
     import { OrbitControls } from './node_modules/three/examples/jsm/controls/OrbitControls.js'
-    import { createSwordsman } from './swordsman.js'
+    import { classes, primaryRelease } from './classes.js'
+    import { createHero } from './heroes.js'
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     document.body.append(renderer.domElement)
@@ -102,17 +151,35 @@
     cam.position.set(-3.6, 3.25, 8)
     orbit.target.set(0, 1.08, 0)
     orbit.enablePan = false
-    orbit.minZoom = 0.65
+    orbit.minZoom = 0.45
     orbit.maxZoom = 3
     orbit.maxPolarAngle = Math.PI * 0.52
     orbit.update()
+    let mode = 'idle'
+    let kind = 'swordsman'
+    let clock = 0
+    function frameModel() {
+      // Preserve the user's orbit and zoom while giving overhead strikes room.
+      const smash = kind === 'swordsman' && mode === 'special'
+      const whirl = kind === 'swordsman' && mode === 'ultimate'
+      const wide = mode === 'primary' && kind === 'swordsman'
+      const halfHeight = whirl ? 4.3 : smash ? 4.5 : kind === 'swordsman' ? 1.93 : 2.37
+      const halfWidth = whirl ? 6.15 : smash ? 5.6 : wide ? 3.35 : 2.55
+      const aspect = innerWidth / innerHeight
+      const top = Math.max(halfHeight, halfWidth / aspect)
+      const y = smash ? 1.86 : kind === 'swordsman' ? 1.08 : 1.33
+      cam.position.y += y - orbit.target.y
+      orbit.target.y = y
+      cam.right = top * aspect
+      cam.left = -cam.right
+      cam.top = top
+      cam.bottom = -top
+      cam.updateProjectionMatrix()
+      orbit.update()
+    }
     function resize() {
       renderer.setSize(innerWidth, innerHeight)
-      cam.right = (1.93 * innerWidth) / innerHeight
-      cam.left = -cam.right
-      cam.top = 1.93
-      cam.bottom = -cam.top
-      cam.updateProjectionMatrix()
+      frameModel()
     }
     onresize = resize
     resize()
@@ -125,9 +192,8 @@
       light.position.set(x, y, z)
       scene.add(light)
     }
-    const root = new T.Group()
-    scene.add(root)
-    const pose = createSwordsman(root, 0xf54322)
+    const models = new Map()
+    let root, pose
     const shadow = new T.Mesh(
       new T.CircleGeometry(1, 64),
       new T.MeshBasicMaterial({
@@ -139,19 +205,57 @@
     shadow.rotation.x = -Math.PI / 2
     shadow.scale.set(0.75, 0.44, 1)
     scene.add(shadow)
-    let mode = 0,
-      clock = 0,
-      last = performance.now(),
+    let last = performance.now(),
       slow = false
-    const buttons = [...document.querySelectorAll('button:not(#speed)')]
-    buttons.forEach(
-      (b, i) =>
-        (b.onclick = () => {
-          mode = i
-          clock = 0
-          buttons.forEach((el) => el.setAttribute('aria-pressed', el === b))
-        }),
-    )
+    const actions = document.querySelectorAll('[data-mode]')
+    function setMode(value) {
+      mode = value
+      clock = 0
+      for (const button of actions) {
+        button.setAttribute('aria-pressed', button.dataset.mode === mode)
+      }
+      frameModel()
+    }
+    for (const button of actions)
+      button.onclick = () => setMode(button.dataset.mode)
+    const classPicker = document.querySelector('#classes')
+    function setClass(value) {
+      kind = value
+      const hero = classes[kind]
+      document.title = hero.name + ' · Bramble Grove'
+      document.querySelector('h1').textContent = hero.name
+      for (const button of classPicker.children)
+        button.setAttribute('aria-pressed', button.dataset.kind === kind)
+      for (const button of actions) {
+        const action = button.dataset.mode
+        if (action === 'block') button.textContent = hero.block
+        if (action === 'primary')
+          button.textContent = kind === 'swordsman' ? 'Combo' : hero.primary
+        if (action === 'special' || action === 'ultimate')
+          button.textContent = hero[action]
+      }
+      if (root) scene.remove(root)
+      if (!models.has(kind)) {
+        const group = new T.Group()
+        models.set(kind, {
+          root: group,
+          pose: createHero(group, 0xf54322, kind),
+        })
+      }
+      const model = models.get(kind)
+      root = model.root
+      pose = model.pose
+      scene.add(root)
+      setMode(mode)
+    }
+    for (const [value, hero] of Object.entries(classes)) {
+      const button = document.createElement('button')
+      button.textContent = hero.name
+      button.dataset.kind = value
+      button.onclick = () => setClass(value)
+      classPicker.append(button)
+    }
+    setClass(kind)
     const speed = document.querySelector('#speed')
     speed.onclick = () => {
       slow = !slow
@@ -161,24 +265,63 @@
       clock +=
         Math.max(0, Math.min(0.08, (now - last) / 1000)) * (slow ? 0.3 : 1)
       last = now
-      const run = mode === 1 ? 0.32 : mode === 2 ? 1 : 0
-      const jump = mode === 3 ? Math.min(1, (clock % 1.58) / 0.82) : 0
-      const cycle = mode === 4 ? clock % 1.68 : 0
-      const combo = cycle < 0.29 ? 0 : cycle < 0.58 ? 1 : 2
-      const progress = (cycle - 0.29 * combo) / (combo === 2 ? 0.42 : 0.29)
+      const hero = classes[kind]
+      const run = mode === 'walk' ? 0.32 : mode === 'run' ? 1 : 0
+      const jump = mode === 'jump' ? Math.min(1, (clock % 1.58) / 0.82) : 0
+      const drawDuration = hero.drawTime ? hero.drawTime + 0.36 : 0
+      const repeat = kind === 'swordsman' ? 1.68 : drawDuration + hero.primaryTime + 0.63
+      const cycle = mode === 'primary' ? clock % repeat : 0
+      const combo =
+        kind === 'swordsman'
+          ? Math.min(2, Math.floor(cycle / hero.primaryTime))
+          : 0
+      const draw = mode === 'primary' && cycle < drawDuration
+        ? { progress: Math.min(1, cycle / hero.drawTime) }
+        : null
+      let progress = hero.drawTime
+        ? primaryRelease + (cycle - drawDuration) / hero.primaryTime
+        : (cycle - hero.primaryTime * combo) /
+        (combo === 2 ? 0.52 : hero.primaryTime)
+      const ability = hero.casts[mode]
+      const elapsed = ability ? clock % (ability.duration + 0.74) : 0
+      const rapid = ability?.effect === 'rapid' && elapsed < ability.duration
+      if (rapid) progress = (elapsed % ability.interval) / ability.interval
+      const cast =
+        ability && !rapid && elapsed < ability.duration
+          ? { type: mode, progress: elapsed / ability.duration }
+          : null
+      const holding = mode === 'block' && !hero.evade
+      const dodgeTime = clock % 1.4
+      const evade = mode === 'block' && hero.evade && dodgeTime < hero.evade.duration
+        ? { progress: dodgeTime / hero.evade.duration }
+        : null
       root.position.y = 1.98 * jump * (1 - jump)
-      shadow.material.opacity = 0.19 - 0.2 * root.position.y
+      const leap =
+        kind === 'swordsman' && cast?.type === 'special'
+          ? Math.sin(
+              Math.PI * T.MathUtils.smoothstep(cast.progress, 0.56, 0.72),
+            )
+          : 0
+      shadow.material.opacity = 0.19 - 0.2 * root.position.y - 0.11 * leap
       pose(
         {
+          kind,
+          cast,
           phase: clock * (6 * Math.sqrt(run) + 11 * run),
           ground: !root.position.y,
           vy: 10 - 21 * jump,
           angle: 0,
           combo,
+          draw,
+          evade,
+          blocking: holding,
+          brace: holding ? Math.min(1, clock * 8) : 0,
+          blocked: holding,
+          reaction: holding ? Math.max(0, 0.54 - ((clock + 1) % 1.8)) : 0,
         },
         run,
         progress,
-        mode === 4 && progress < 1,
+        rapid || (mode === 'primary' && progress < 1),
         clock,
       )
       renderer.render(scene, cam)

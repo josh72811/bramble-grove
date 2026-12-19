@@ -1,0 +1,187 @@
+#battle-feedback {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+.rapid-target {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  color: #ff3037;
+  filter: drop-shadow(0 1px 1px #341702) drop-shadow(0 0 2px #462500);
+}
+.rapid-target:not(.bow-target) svg {
+  stroke-width: 1.8;
+}
+.rapid-target:not(.bow-target) circle:last-child {
+  display: none;
+}
+.bow-target {
+  width: 22px;
+  height: 22px;
+  color: #89ffe4;
+}
+.rapid-target svg {
+  display: block;
+  stroke-linecap: round;
+}
+.enemy-health {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: 56px;
+  height: 8px;
+  background: #301e24ed;
+  box-shadow: 0 2px 4px #30141440;
+  border: 2px solid #40252d;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.enemy-health span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#fa805f, #dc3c32);
+  border-radius: 6px;
+  transition: width 0.13s;
+}
+.enemy-health.frozen span {
+  background: #41b9fa;
+}
+.damage-number {
+  position: absolute;
+  font: 1000 25px/1 Arial;
+  text-shadow: 0 3px #301622;
+  -webkit-text-stroke: 4px #301622;
+  paint-order: stroke;
+}
+.damage-number.heavy {
+  font-size: 34px;
+  font-style: italic;
+}
+.damage-number.critical {
+  color: #fff48c !important;
+  font-size: 39px;
+  font-style: italic;
+  -webkit-text-stroke: 5px #65230b;
+  text-shadow: 0 4px #fc681c, 0 0 11px #ffb000;
+}
+.damage-number.critical::before {
+  content: 'CRIT';
+  position: absolute;
+  bottom: 95%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 1px;
+  -webkit-text-stroke-width: 3px;
+  text-shadow: 0 2px #c83b09;
+}
+.damage-number.critical::after {
+  content: '\2726';
+  position: absolute;
+  top: 0;
+  left: 112%;
+  font-size: 16px;
+  -webkit-text-stroke-width: 2px;
+}
+.marker[hidden],
+.enemy-health[hidden] {
+  display: none;
+}
+.defense aside .pill {
+  padding: 0 14px;
+  height: 54px;
+}
+#objective {
+  width: 120px;
+  font: bold 13px Arial;
+  text-align: center;
+}
+#objective small {
+  font: 900 10px/12px Arial;
+  letter-spacing: 1.5px;
+  margin: 0;
+}
+#objective strong {
+  display: block;
+  line-height: 15px;
+  white-space: nowrap;
+}
+#objective div {
+  background: #122021;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-top: 5px;
+}
+#objective div div {
+  margin: 0;
+  display: block;
+  height: 7px;
+  border: 0;
+  padding: 0;
+  transition: width 0.15s;
+}
+#wave {
+  position: fixed;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  text-align: center;
+  color: #fff2bc;
+  background: #152f2bed;
+  padding: 9px 18px;
+  border: 2px solid #fff7c963;
+  border-radius: 24px;
+  box-shadow: 0 5px 14px #12382f38;
+  white-space: nowrap;
+}
+#wave button {
+  width: auto;
+  height: 40px;
+  background: #ffe189;
+  color: #19382c;
+  font-size: 16px;
+  margin: 0 auto;
+}
+#wave button:hover {
+  background: #fff7c9;
+}
+#wave a {
+  display: block;
+  color: #fff9db;
+  font-size: 14px;
+  margin: 8px 0 2px;
+}
+#wave strong {
+  display: block;
+  font: bold 26px Georgia;
+  margin: 4px 0 12px;
+}
+.incoming {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 23% 50%);
+  background: #652068;
+}
+.incoming::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  clip-path: inherit;
+  background: #ffdf79;
+}
+@media (max-width: 1150px) {
+  #objective {
+    width: 108px;
+    font-size: 11px;
+  }
+  .defense aside .pill {
+    padding: 0 7px;
+  }
+}

@@ -1,0 +1,230 @@
+import { classes } from './classes.js'
+
+const style = {
+  swordsman: {
+    accent: '#e86f39',
+    dark: '#723020',
+    role: 'Melee',
+    special: 'Hold to leap and slam. Strafe at guard speed. Cancel costs 0.6s.',
+    ultimate:
+      'Hold to charge. Steer through eight spins, hitting each enemy once.',
+    art: `<path fill="#fff9df" d="M24 47L27 35L58 11L54 26L34 46Z"/>
+      <path fill="#9ecad2" d="M58 11L29 41L34 46L54 26Z"/>
+      <path d="M29 42L15 56" stroke="#623b20" stroke-width="7"/>
+      <path d="M18 35L37 54M14 53L18 57" stroke="#ffd378" stroke-width="6" stroke-linecap="round"/>
+      <path d="M18 12L20 19L27 21L20 23L18 30L16 23L9 21L16 19Z" fill="#ffedaf"/>`,
+  },
+  archer: {
+    accent: '#81bb4d',
+    dark: '#245740',
+    role: 'Ranged',
+    special: 'Steer with RS while the seven arrows charge.',
+    ultimate: 'Tap RT or X, or release RS to auto-aim for 5s. Each arrow deals 1.',
+    art: `<path d="M16 14L16 56L58 56" stroke="#fff9df" fill="none" stroke-width="2"/>
+      <path d="M16 14C48 22 50 24 58 56" fill="none" stroke="#ffd378" stroke-width="5" stroke-linecap="round"/>
+      <path d="M17 55L52 20" stroke="#fff9df" stroke-width="3.5"/>
+      <path fill="#fff9df" d="M59 13L54 29L42 17Z"/>
+      <path fill="#ffae61" d="M26 46L26 54L14 61L15 51L9 47L22 39Z"/>`,
+  },
+  wizard: {
+    accent: '#9372df',
+    dark: '#483875',
+    role: 'Magic',
+    special: 'Freeze enemies caught in a circle ahead of you.',
+    ultimate: 'Call down a meteor to strike a wide area and launch enemies.',
+    art: `<path d="M19 56L42 33" stroke="#ffcf80" stroke-width="6" stroke-linecap="round"/>
+      <path fill="#ffcf80" d="M26 21L44 32L54 45L36 37Z"/>
+      <path fill="#99faff" d="M56 14L52 30L40 32L38 19Z"/>
+      <path fill="#fff" d="M56 14L40 32L38 19Z"/>
+      <path d="M20 14L22 21L28 23L22 25L20 32L18 25L12 23L18 21ZM45 43L47 51L55 53L47 55L45 63L43 55L35 53L43 51Z" fill="#fff7cb"/>`,
+  },
+}
+
+const $ = (s) => document.querySelector(s)
+const ids = Object.keys(classes)
+function emblem(kind) {
+  const { accent, dark, art } = style[kind]
+  return `<span class="class-icon" style="--accent:${accent};--dark:${dark}">
+    <svg viewBox="0 0 72 72" aria-hidden="true">${art}</svg>
+  </span>`
+}
+
+function choice(kind) {
+  const data = classes[kind]
+  const info = style[kind]
+  const cost = (move) => move?.cost ? ' · ' + move.cost + (kind === 'wizard' ? ' MP' : ' stamina') : ''
+  const card = document.createElement('button')
+  card.style.setProperty('--dark', info.dark)
+  card.innerHTML = `${emblem(kind)}
+    <span class="name">${data.name}</span>
+    <span class="role">${info.role} · ${data.hp} HP</span>
+    <span class="move"><span class="key">${data.drawTime ? 'RS / RT' : 'X'}</span>${data.primary}</span>
+    <span class="move"><span class="key">B</span>${data.block}${cost(data.evade)}</span>
+    <span class="move"><span class="key">Y</span>${data.special}${cost(data.casts.special)}</span>
+    <span class="description">${info.special}</span>
+    <span class="move"><span class="key">LB+RB</span>${data.ultimate}${cost(data.casts.ultimate)}</span>
+    <span class="description">${info.ultimate}</span>`
+  return card
+}
+
+function timer(p, key, node) {
+  const ability = classes[p.kind]
+  const cooldown = key + 'CD'
+  const remaining = Math.max(0, p[cooldown])
+  const rapid = key === 'ultimate' && p.rapid > 0
+  const casting = rapid || p.cast?.type === key
+  const charging = casting && p.cast?.charging
+  const amount = rapid ? p.rapid / ability.casts.ultimate.duration : charging
+    ? p.cast.progress / p.cast.area.chargeUntil
+    : casting
+      ? p.cast.area.chargeUntil
+        ? 1
+        : p.cast.progress
+      : 1 - remaining / ability[cooldown]
+  const low = p.energy < ability.casts[key].cost
+  const label = rapid ? (Math.ceil(p.rapid * 10) / 10).toFixed(1) + 's' : casting
+    ? charging
+      ? Math.floor(amount * 100) + '%'
+      : 'Cast'
+    : remaining > 0
+      ? (remaining < 1 ? remaining.toFixed(1) : Math.ceil(remaining)) + 's'
+      : low ? 'Low MP' : 'Ready'
+  const text = node.lastElementChild
+  if (text.textContent !== label || node.hasAttribute('data-cast') !== casting) {
+    node.toggleAttribute('data-cast', casting)
+    node.toggleAttribute('data-wait', !casting && (remaining > 0 || low))
+    text.textContent = label
+  }
+  const value = Math.max(0, Math.min(1, amount)).toFixed(2)
+  if (node.style.getPropertyValue('--amount') !== value)
+    node.style.setProperty('--amount', value)
+}
+
+function playerCard(index, color, open) {
+  const card = document.createElement('button')
+  card.className = 'hero'
+  card.style.setProperty('--player', '#' + color.toString(16).padStart(6, '0'))
+  card.onclick = () => open(index)
+  card.title = 'Choose a class for P' + (index + 1)
+  $('#party').append(card)
+  let kind, health, meter, special, ultimate
+  return (p) => {
+    if (kind !== p.kind) {
+      kind = p.kind
+      const data = classes[kind]
+      card.innerHTML = `${emblem(kind)}
+        <span class="info">
+          <span class="identity"><span class="number">P${index + 1}</span>${data.name}</span>
+          <span class="health"></span>
+          ${data.resource ? '<span class="resource ' + kind + '"></span>' : ''}
+        </span>
+        <span class="skill-timer" title="${data.special}"><strong>Y</strong><span></span></span>
+        <span class="skill-timer" title="${data.ultimate}"><strong>LB+RB</strong><span></span></span>`
+      health = card.querySelector('.health')
+      meter = card.querySelector('.resource')
+      if (meter && kind === 'archer') meter.innerHTML = '<i></i>'.repeat(data.resource.max)
+      ;[special, ultimate] = card.querySelectorAll('.skill-timer')
+    }
+    const hp = Math.max(0, Math.ceil(p.hp))
+    const label =
+      p.respawn > 0
+        ? 'Revive ' + Math.ceil(p.respawn) + 's'
+        : hp + ' / ' + p.maxHp + ' HP'
+    if (label !== health.textContent) {
+      health.textContent = label
+      health.style.setProperty('--amount', Math.min(1, hp / p.maxHp))
+    }
+    if (meter) {
+      const pool = classes[kind].resource
+      if (kind === 'archer') {
+        for (let i = 0; i < pool.max; i++) {
+          const fill = Math.min(1, Math.max(0, p.energy - i))
+          meter.children[i].style.setProperty('--amount', fill.toFixed(3))
+          meter.children[i].classList.toggle('full', fill === 1)
+        }
+      } else {
+        meter.style.setProperty('--amount', (p.energy / pool.max).toFixed(3))
+        const mp = Math.floor(p.energy) + ' / ' + pool.max + ' MP'
+        if (meter.textContent !== mp) meter.textContent = mp
+      }
+      meter.title = pool.name + ' · ' + Math.floor(p.energy) + ' / ' + pool.max
+    }
+    timer(p, 'special', special)
+    timer(p, 'ultimate', ultimate)
+  }
+}
+
+export function createHud(players, colors, setClass) {
+  const picker = $('#classes')
+  const top = $('#top')
+  const panels = []
+  let playerIndex = 0,
+    selected = 0
+  const cards = ids.map((kind, i) => {
+    const card = choice(kind)
+    card.onclick = () => {
+      selected = i
+      confirm()
+    }
+    $('#choices').append(card)
+    return card
+  })
+  function update() {
+    while (panels.length < players.length) {
+      const i = panels.length
+      panels.push(playerCard(i, colors[i], open))
+      top.dataset.count = panels.length
+    }
+    players.forEach((p, i) => panels[i](p))
+  }
+  function highlight() {
+    cards.forEach((card, i) =>
+      card.setAttribute('aria-pressed', selected === i),
+    )
+  }
+  function open(i = 0) {
+    if (picker.open || $('#pause-menu').open || !players[i]) return
+    playerIndex = i
+    selected = ids.indexOf(players[i].kind)
+    $('#choosing').textContent = 'PLAYER ' + (i + 1)
+    highlight()
+    picker.showModal()
+    picker.focus()
+  }
+  function step(dir) {
+    if (!picker.open) return
+    selected = (selected + dir + ids.length) % ids.length
+    highlight()
+  }
+  function confirm() {
+    if (!picker.open) return
+    const p = players[playerIndex]
+    const kind = ids[selected]
+    if (p.kind !== kind && setClass(p, kind) === false) return
+    update()
+    cancel()
+  }
+  function cancel() {
+    if (picker.open) picker.close()
+  }
+  picker.oncancel = (evt) => {
+    evt.preventDefault()
+    cancel()
+  }
+  $('#class-cancel').onclick = cancel
+  $('#pick').onclick = () => open(0)
+  update()
+  return {
+    update,
+    open,
+    step,
+    confirm,
+    cancel,
+    get playerIndex() {
+      return playerIndex
+    },
+    get picking() {
+      return picker.open
+    },
+  }
+}

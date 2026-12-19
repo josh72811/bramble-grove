@@ -1,9 +1,17 @@
-import { createSwordsman } from './swordsman.js'
+import { buildIsland, fraction } from './island.js'
+import { createDefense } from './defense.js'
+import { attackRange } from './swordsman.js'
+import { createHero } from './heroes.js'
+import { createHud } from './hud.js'
+import { classes, overlapsHeight, primaryRelease } from './classes.js'
+import { createCombat } from './combat.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from './node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'
 const $ = (s) => document.querySelector(s),
   pi = Math.PI,
   { sin, cos, hypot, abs, min, max } = Math
+const params = new URLSearchParams(location.search)
+const practice = params.has('practice')
 let seed = 55
 function rand() {
   seed = (seed * 16807) % 2147483647
@@ -91,7 +99,7 @@ const obstacles = [],
 function block(x, z, r) {
   obstacles.push({ x, z, r })
 }
-const water = box(land, 0x23c8c4, 0, -1.25, 0, 120, 0.35, 120)
+box(land, 0x23c8c4, 0, practice ? -1.25 : -5, 0, 120, 0.35, 120)
 for (let i = 0; i < 450; i++) {
   let x = rand() * 46 - 23,
     z = rand() * 37 - 18
@@ -100,7 +108,7 @@ for (let i = 0; i < 450; i++) {
     land,
     i % 3 ? 0x71ede0 : 0xe2ffef,
     x,
-    -1.07,
+    practice ? -1.07 : -4.82,
     z,
     0.1 + rand() * 0.55,
     0.009,
@@ -108,41 +116,43 @@ for (let i = 0; i < 450; i++) {
   )
   o.castShadow = false
 }
-box(land, 0x82f3d3, 0, -1.39, 0, 26, 0.72, 20, 0.35)
-box(land, 0xaa6436, 0, -1, 0, 25, 1.65, 19, 0.65)
-box(land, 0x629c28, 0, -0.34, 0, 25.2, 0.65, 19.2, 0.31)
-box(land, 0x87c83c, 0, -0.24, 0, 25, 0.48, 19, 0.24)
-// Curving sandy trail
-function path(x, z, w, d) {
-  ball(land, 0xdab856, x, 0.001, z, w + 0.13, 0.009, d + 0.12).castShadow =
-    false
-  ball(land, 0xeebe70, x, 0.012, z, w, 0.009, d).castShadow = false
-}
-path(0.3, 0.15, 5.15, 3.3)
-for (let i = -18; i <= 18; i++)
-  path(
-    -0.4 + 2 * sin(i * 0.115) + max(0, -i - 4) * 0.39,
-    i * 0.5,
-    1.43 + rand() * 0.24,
-    min(1.16, 9.48 - abs(i * 0.5)),
-  )
-for (let i = 0; i < 270; i++) {
-  let z = rand() * 18 - 9,
-    x = 2 * sin(z * 0.23) - 0.4 + max(0, -z - 2) * 0.78 + (rand() - 0.5) * 2.8
-  if (i % 2) {
-    x = rand() * 8 - 4
-    z = rand() * 4 - 2
+if (practice) {
+  box(land, 0x82f3d3, 0, -1.39, 0, 26, 0.72, 20, 0.35)
+  box(land, 0xaa6436, 0, -1, 0, 25, 1.65, 19, 0.65)
+  box(land, 0x629c28, 0, -0.34, 0, 25.2, 0.65, 19.2, 0.31)
+  box(land, 0x87c83c, 0, -0.24, 0, 25, 0.48, 19, 0.24)
+  // Curving sandy trail
+  function path(x, z, w, d) {
+    ball(land, 0xdab856, x, 0.001, z, w + 0.13, 0.009, d + 0.12).castShadow =
+      false
+    ball(land, 0xeebe70, x, 0.012, z, w, 0.009, d).castShadow = false
   }
-  ball(
-    land,
-    i % 3 ? 0xe2b55d : 0xffdf95,
-    x,
-    0.022,
-    z,
-    0.04 + rand() * 0.11,
-    0.009,
-    0.045,
-  ).castShadow = false
+  path(0.3, 0.15, 5.15, 3.3)
+  for (let i = -18; i <= 18; i++)
+    path(
+      -0.4 + 2 * sin(i * 0.115) + max(0, -i - 4) * 0.39,
+      i * 0.5,
+      1.43 + rand() * 0.24,
+      min(1.16, 9.48 - abs(i * 0.5)),
+    )
+  for (let i = 0; i < 270; i++) {
+    let z = rand() * 18 - 9,
+      x = 2 * sin(z * 0.23) - 0.4 + max(0, -z - 2) * 0.78 + (rand() - 0.5) * 2.8
+    if (i % 2) {
+      x = rand() * 8 - 4
+      z = rand() * 4 - 2
+    }
+    ball(
+      land,
+      i % 3 ? 0xe2b55d : 0xffdf95,
+      x,
+      0.022,
+      z,
+      0.04 + rand() * 0.11,
+      0.009,
+      0.045,
+    ).castShadow = false
+  }
 }
 const trees = []
 function tree(x, z, s) {
@@ -192,14 +202,16 @@ function rock(x, z, s) {
   o.rotation.y = rand() * 6
   ball(land, 0x73b533, x, 0.88 * s, z, 0.74 * s, 0.17 * s, 0.6 * s)
 }
-for (let i = -11; i <= 11; i += 2.2)
-  if (abs(i - 2) > 2.4) tree(i, -8 + rand(), 0.85 + rand() * 0.47)
-for (let k of [-1, 1]) {
-  for (let z = -5; z <= 8; z += 2.6)
-    tree(k * (10.6 + rand()), z, 0.74 + rand() * 0.47)
-  for (let i = 0; i < 10; i++)
-    rock(k * (8.9 + rand()), rand() * 16 - 8, 0.48 + rand() * 0.56)
-  for (let i = 0; i < 4; i++) rock(k * (6.7 + i), 8.65, 0.8 + rand() * 0.55)
+if (practice) {
+  for (let i = -11; i <= 11; i += 2.2)
+    if (abs(i - 2) > 2.4) tree(i, -8 + rand(), 0.85 + rand() * 0.47)
+  for (let k of [-1, 1]) {
+    for (let z = -5; z <= 8; z += 2.6)
+      tree(k * (10.6 + rand()), z, 0.74 + rand() * 0.47)
+    for (let i = 0; i < 10; i++)
+      rock(k * (8.9 + rand()), rand() * 16 - 8, 0.48 + rand() * 0.56)
+    for (let i = 0; i < 4; i++) rock(k * (6.7 + i), 8.65, 0.8 + rand() * 0.55)
+  }
 }
 function fence(x, z, n, angle) {
   const g = group(land, x, 0, z)
@@ -216,21 +228,44 @@ function fence(x, z, n, angle) {
     }
   }
 }
-fence(-8, -4.6, 4, 0.16)
-fence(5, -5.3, 3, -0.21)
-fence(4, 6.3, 4, -0.14)
-fence(-9, 5.6, 3, -0.23)
-const platforms = [
-  [-5.3, 1.5, 0.62, 1.04],
-  [-6.65, -0.55, 1.26, 1.06],
-  [-5.05, -2.55, 1.95, 1.15],
-]
-for (let i = 0; i < 530; i++) {
-  let x = rand() * 22 - 11,
-    z = rand() * 18 - 9
+if (practice) {
+  fence(-8, -4.6, 4, 0.16)
+  fence(5, -5.3, 3, -0.21)
+  fence(4, 6.3, 4, -0.14)
+  fence(-9, 5.6, 3, -0.23)
+}
+const platforms = !practice
+  ? []
+  : [
+      [-5.3, 1.5, 0.62, 1.04],
+      [-6.65, -0.55, 1.26, 1.06],
+      [-5.05, -2.55, 1.95, 1.15],
+    ]
+const sapling = practice
+  ? null
+  : buildIsland({
+      land,
+      scene,
+      group,
+      ball,
+      cone,
+      mesh,
+      tree,
+      rock,
+      block,
+      wood,
+      bark,
+    })
+for (let i = 0; i < (practice ? 530 : 300); i++) {
+  let x = (rand() - 0.5) * (practice ? 22 : 28),
+    z = (rand() - 0.5) * (practice ? 18 : 21)
   if (
-    abs(x + 0.4 - 2 * sin(z * 0.23) - max(0, -z - 2) * 0.78) < 1.85 ||
-    hypot(x, z * 1.45) < 5.4
+    practice
+      ? abs(x + 0.4 - 2 * sin(z * 0.23) - max(0, -z - 2) * 0.78) < 1.85 ||
+        hypot(x, z * 1.45) < 5.4
+      : fraction(x, z) > 0.965 ||
+        hypot(x, z) < 1.4 ||
+        (i % 17 === 0 && fraction(x, z) < 0.72)
   )
     continue
   if (
@@ -275,79 +310,82 @@ for (let i = 0; i < 530; i++) {
     }
   }
 }
-// Ruined gate
-for (let k of [-1, 1]) {
-  let x = 1.6 + k * 1.58
-  block(x, -7, 0.56)
-  for (let i = 0; i < 5; i++)
-    box(
-      land,
-      i % 2 ? stone : 0xbab59b,
-      x,
-      0.35 + i * 0.68,
-      -7,
-      i === 0 ? 1.35 : 1,
-      0.67,
-      1.12,
-      0.08,
-    )
-  for (let y of [1, 3.24]) box(land, 0x757e72, x, y, -7, 1.25, 0.21, 1.31, 0.04)
-  ball(land, 0x78ae29, x, 3.65, -7, 0.76, 0.31, 0.72)
-  box(land, 0x138387, x, 2.24, -6.39, 0.67, 1.32, 0.06)
-  mesh(land, gem, gold, x, 2.26, -6.32).scale.set(0.24, 0.42, 0.09)
-}
-box(land, stone, 1.6, 3.59, -7, 3.2, 0.72, 1, 0.09)
-box(land, 0x89bc39, 1.6, 4, -7, 3.7, 0.23, 1.23, 0.11)
-for (let [x, z, h, r] of platforms) {
-  steps.push({ x, z, h, r })
-  cone(land, 0x777f74, x, h / 2, z, r * 0.95, r, h, 8)
-  cone(land, 0xc1bfa5, x, h - 0.17, z, r * 1.04, r, 0.32, 8)
-  cone(land, 0xafd839, x, h, z, r, r * 1.04, 0.09, 8)
-}
-for (let [x, z] of [
-  [3.55, 0.6],
-  [6, -2.15],
-  [6.75, 2.55],
-]) {
-  block(x, z, 0.38)
-  cone(land, bark, x, 0.13, z, 0.47, 0.58, 0.26)
-  let g = group(scene, x, 0.2, z)
-  g.rotation.y = -0.65
-  cone(g, wood, 0, 0.7, 0, 0.12, 0.16, 1.45)
-  box(g, wood, 0, 0.97, 0, 1.74, 0.13, 0.14, 0.05)
-  ball(g, 0xe99736, 0, 0.88, 0, 0.48, 0.52, 0.36)
-  for (let j = 0; j < 3; j++)
-    cone(
-      g,
-      j === 1 ? ivory : 0xc62c16,
-      0,
-      0.91,
-      0.32 + j * 0.042,
-      0.34 - j * 0.115,
-      0.34 - j * 0.115,
-      0.065,
-      24,
-    ).rotation.x = pi / 2
-  ball(g, 0xf2b953, 0, 1.54, 0, 0.43, 0.37, 0.39)
-  for (let k of [-1, 1]) ball(g, ink, k * 0.15, 1.55, 0.36, 0.044, 0.09, 0.04)
-  cone(g, 0xba5926, 0, 1.81, 0, 0.47, 0.6, 0.13)
-  cone(g, 0xea922a, 0, 1.97, 0, 0.09, 0.43, 0.32)
-  guards.push({ x, z, g, hit: 0 })
-}
-for (let [x, z, y = 0] of [
-  [-2.2, 3.6],
-  [-5.3, 1.5, 0.62],
-  [-6.65, -0.55, 1.26],
-  [-5.05, -2.55, 1.95],
-  [1.6, -5],
-  [4.2, -2.9],
-  [6, 4.25],
-  [-2.7, 7],
-]) {
-  const o = mesh(scene, gem, gold, x, y + 0.8, z)
-  o.scale.set(0.26, 0.43, 0.26)
-  o.material.emissive.setHex(0xad5400)
-  crystals.push({ o, x, z, y })
+if (practice) {
+  // Ruined gate
+  for (let k of [-1, 1]) {
+    let x = 1.6 + k * 1.58
+    block(x, -7, 0.56)
+    for (let i = 0; i < 5; i++)
+      box(
+        land,
+        i % 2 ? stone : 0xbab59b,
+        x,
+        0.35 + i * 0.68,
+        -7,
+        i === 0 ? 1.35 : 1,
+        0.67,
+        1.12,
+        0.08,
+      )
+    for (let y of [1, 3.24])
+      box(land, 0x757e72, x, y, -7, 1.25, 0.21, 1.31, 0.04)
+    ball(land, 0x78ae29, x, 3.65, -7, 0.76, 0.31, 0.72)
+    box(land, 0x138387, x, 2.24, -6.39, 0.67, 1.32, 0.06)
+    mesh(land, gem, gold, x, 2.26, -6.32).scale.set(0.24, 0.42, 0.09)
+  }
+  box(land, stone, 1.6, 3.59, -7, 3.2, 0.72, 1, 0.09)
+  box(land, 0x89bc39, 1.6, 4, -7, 3.7, 0.23, 1.23, 0.11)
+  for (let [x, z, h, r] of platforms) {
+    steps.push({ x, z, h, r })
+    cone(land, 0x777f74, x, h / 2, z, r * 0.95, r, h, 8)
+    cone(land, 0xc1bfa5, x, h - 0.17, z, r * 1.04, r, 0.32, 8)
+    cone(land, 0xafd839, x, h, z, r, r * 1.04, 0.09, 8)
+  }
+  for (let [x, z] of [
+    [3.55, 0.6],
+    [6, -2.15],
+    [6.75, 2.55],
+  ]) {
+    block(x, z, 0.38)
+    cone(land, bark, x, 0.13, z, 0.47, 0.58, 0.26)
+    let g = group(scene, x, 0.2, z)
+    g.rotation.y = -0.65
+    cone(g, wood, 0, 0.7, 0, 0.12, 0.16, 1.45)
+    box(g, wood, 0, 0.97, 0, 1.74, 0.13, 0.14, 0.05)
+    const center = ball(g, 0xe99736, 0, 0.88, 0, 0.48, 0.52, 0.36)
+    for (let j = 0; j < 3; j++)
+      cone(
+        g,
+        j === 1 ? ivory : 0xc62c16,
+        0,
+        0.91,
+        0.32 + j * 0.042,
+        0.34 - j * 0.115,
+        0.34 - j * 0.115,
+        0.065,
+        24,
+      ).rotation.x = pi / 2
+    ball(g, 0xf2b953, 0, 1.54, 0, 0.43, 0.37, 0.39)
+    for (let k of [-1, 1]) ball(g, ink, k * 0.15, 1.55, 0.36, 0.044, 0.09, 0.04)
+    cone(g, 0xba5926, 0, 1.81, 0, 0.47, 0.6, 0.13)
+    cone(g, 0xea922a, 0, 1.97, 0, 0.09, 0.43, 0.32)
+    guards.push({ x, z, g, center, hit: 0 })
+  }
+  for (let [x, z, y = 0] of [
+    [-2.2, 3.6],
+    [-5.3, 1.5, 0.62],
+    [-6.65, -0.55, 1.26],
+    [-5.05, -2.55, 1.95],
+    [1.6, -5],
+    [4.2, -2.9],
+    [6, 4.25],
+    [-2.7, 7],
+  ]) {
+    const o = mesh(scene, gem, gold, x, y + 0.8, z)
+    o.scale.set(0.26, 0.43, 0.26)
+    o.material.emissive.setHex(0xad5400)
+    crystals.push({ o, x, z, y })
+  }
 }
 // Soft contact shadows under scenery
 const tex = document.createElement('canvas')
@@ -401,11 +439,134 @@ instanceScenery(land)
 for (const t of trees) instanceScenery(t.g)
 const players = [],
   colors = [0xf54322, 0x1788ff, 0x9642ea, 0x18b88d]
+const shield = {}
+function updateBlockSettings() {
+  shield.radius = $('#radius').valueAsNumber
+  shield.half = T.MathUtils.degToRad($('#arc').valueAsNumber / 2)
+  shield.cosine = cos(shield.half)
+  $('#radiusValue').textContent = shield.radius.toFixed(1) + ' units'
+  $('#arcValue').textContent = $('#arc').value + '°'
+  for (const p of players) drawSector(p.sector)
+}
+$('#radius').oninput = $('#arc').oninput = updateBlockSettings
+updateBlockSettings()
+
+// The player's local forward axis is +Z. Both radial edges meet at the feet.
+function drawSector(sector) {
+  for (const o of sector.children) {
+    o.geometry.dispose()
+    o.material.dispose()
+  }
+  sector.clear()
+  const { radius, half } = shield
+  function layer(geometry, color, opacity) {
+    const o = new T.Mesh(
+      geometry,
+      new T.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        side: T.DoubleSide,
+        depthWrite: false,
+        // Keep the outline readable when the hero faces away from the camera.
+        depthTest: opacity < 0.5,
+      }),
+    )
+    o.rotation.x = pi / 2
+    o.renderOrder = opacity < 0.5 ? 1 : 2
+    sector.add(o)
+    return o
+  }
+  layer(
+    new T.CircleGeometry(radius, 64, pi / 2 - half, 2 * half),
+    0x00bbdf,
+    0.33,
+  )
+  layer(
+    new T.RingGeometry(radius - 0.055, radius, 64, 1, pi / 2 - half, 2 * half),
+    0x7bffff,
+    1,
+  )
+  for (const a of [-half, 0, half]) {
+    const line = layer(
+      new T.PlaneGeometry(a === 0 ? 0.025 : 0.042, radius),
+      0xeaffff,
+      a === 0 ? 0.6 : 1,
+    )
+    line.rotation.set(pi / 2, a, 0, 'YXZ')
+    line.position.set((sin(a) * radius) / 2, 0, (cos(a) * radius) / 2)
+  }
+}
+const keyboardTest = params.has('keyboard-test')
+const layouts = keyboardTest
+  ? [
+      null,
+      {
+        up: 'KeyW',
+        left: 'KeyA',
+        down: 'KeyS',
+        right: 'KeyD',
+        attack: 'KeyE',
+        jump: 'KeyF',
+        guard: 'KeyR',
+        special: 'KeyQ',
+        ultimate: 'Digit2',
+        picker: 'KeyC',
+      },
+      {
+        up: 'KeyU',
+        left: 'KeyH',
+        down: 'KeyJ',
+        right: 'KeyK',
+        attack: 'KeyI',
+        jump: 'KeyL',
+        guard: 'KeyO',
+        special: 'KeyY',
+        ultimate: 'Digit7',
+        picker: 'KeyN',
+      },
+    ]
+  : [
+      {
+        up: 'KeyW',
+        left: 'KeyA',
+        down: 'KeyS',
+        right: 'KeyD',
+        attack: 'KeyX',
+        jump: 'Space',
+        guard: 'KeyB',
+        special: 'KeyY',
+        ultimate: 'KeyQ',
+        picker: 'KeyC',
+      },
+    ]
+const arrows = {
+  ArrowUp: 'up',
+  ArrowLeft: 'left',
+  ArrowDown: 'down',
+  ArrowRight: 'right',
+}
 function spawn(id) {
   const i = players.length,
     c = colors[i],
     root = group(scene),
-    pose = createSwordsman(root, c)
+    model = group(root),
+    pose = createHero(model, c)
+  const [startX, startZ] = (
+    practice
+      ? [
+          [-1, 1.1],
+          [1.25, 1.1],
+          [-1.1, -1.45],
+          [1.25, -1.45],
+        ]
+      : [
+          [-2.6, 1.35],
+          [2.6, 1.35],
+          [-1.45, -2.65],
+          [1.45, -2.65],
+        ]
+  )[i]
   const shadow = ball(
     scene,
     new T.MeshBasicMaterial({
@@ -421,6 +582,9 @@ function spawn(id) {
     0.34,
   )
   shadow.castShadow = false
+  const sector = group(scene)
+  drawSector(sector)
+  sector.visible = false
   const label = document.createElement('div')
   label.className = 'marker'
   label.textContent = 'P' + (i + 1)
@@ -428,12 +592,28 @@ function spawn(id) {
   document.body.append(label)
   players.push({
     id,
+    keyboard: layouts[i],
+    kind: 'swordsman',
+    models: new Map([['swordsman', { model, pose }]]),
+    cooldowns: {},
+    color: c,
+    hp: classes.swordsman.hp,
+    maxHp: classes.swordsman.hp,
+    startX,
+    startZ,
+    specialCD: 0,
+    ultimateCD: 0,
+    respawn: 0,
+    invulnerable: 0,
+    shake: 0,
+    cast: null,
     root,
     pose,
     shadow,
+    sector,
     label,
-    x: -1 + i * 0.92,
-    z: 1.1 + i * 0.4,
+    x: startX,
+    z: startZ,
     y: 0,
     vx: 0,
     vz: 0,
@@ -444,6 +624,10 @@ function spawn(id) {
     coyote: 0.1,
     jump: 0,
     attack: 0,
+    blocking: false,
+    brace: 0,
+    reaction: 0,
+    blocked: false,
     buffer: 0,
     combo: 0,
     chain: 0,
@@ -452,14 +636,120 @@ function spawn(id) {
   })
 }
 spawn(null)
+if (keyboardTest) {
+  spawn(null)
+  spawn(null)
+  const table = $('.controls')
+  table.rows[0].cells[1].textContent = 'P1 Xbox'
+  const labels = ['P2', 'P3']
+  for (const layout of layouts.slice(1)) {
+    const label = (action) => layout[action].replace(/^(Key|Digit)/, '')
+    const values = [
+      labels.shift(),
+      ['up', 'left', 'down', 'right'].map(label).join(' '),
+      label('attack') + ' / ' + label('jump'),
+      label('guard'),
+      label('special'),
+      label('ultimate'),
+      label('picker'),
+      'Esc',
+    ]
+    for (const [i, row] of Array.from(table.rows).entries()) {
+      const cell = row.cells[1].cloneNode(false)
+      cell.textContent = values[i]
+      row.append(cell)
+    }
+  }
+  for (const row of table.rows) row.deleteCell(2)
+  $('#keyboard-test').href = practice ? '?practice' : '/'
+  $('#keyboard-test').textContent = 'Restart with standard controls'
+}
+if (!keyboardTest && practice)
+  $('#keyboard-test').href = '?practice&keyboard-test'
+$('#switch-map').href = practice
+  ? keyboardTest
+    ? '?keyboard-test'
+    : '/'
+  : keyboardTest
+    ? '?practice&keyboard-test'
+    : '?practice'
+$('#switch-map').textContent = practice
+  ? 'Defend the Elder Sapling'
+  : 'Training grounds'
+const combat = createCombat(scene, guards, tone, burst, floor)
+const hud = createHud(players, colors, setClass)
+function setClass(p, kind) {
+  if (!classes[kind] || p.kind === kind) return
+  combat.endCast(p)
+  combat.cancelDraw(p)
+  combat.endRapid(p)
+  p.cooldowns[p.kind] = {
+    energy: p.energy,
+    savedAt: time,
+    special: time + p.specialCD,
+    ultimate: time + p.ultimateCD,
+  }
+  p.models.get(p.kind).model.removeFromParent()
+  if (!p.models.has(kind)) {
+    const model = new T.Group()
+    p.models.set(kind, { model, pose: createHero(model, p.color, kind) })
+  }
+  const { model, pose } = p.models.get(kind)
+  p.root.add(model)
+  const { hp: maxHp, resource } = classes[kind]
+  const saved = p.cooldowns[kind]
+  Object.assign(p, {
+    kind,
+    pose,
+    evade: null,
+    stickAim: false,
+    stickConsumed: false,
+    bowTrigger: false,
+    aimHold: 0,
+    energy: resource && saved
+      ? min(resource.max, saved.energy + (time - saved.savedAt) * resource.regen)
+      : resource?.max,
+    hp: p.hp ? max(1, Math.round((p.hp / p.maxHp) * maxHp)) : 0,
+    maxHp,
+    specialCD: max(0, (p.cooldowns[kind]?.special || 0) - time),
+    ultimateCD: max(0, (p.cooldowns[kind]?.ultimate || 0) - time),
+    attack: 0,
+    jump: 0,
+    combo: 0,
+    chain: 0,
+    buffer: 0,
+    blocking: false,
+    brace: 0,
+    queued: null,
+  })
+}
 let keyboardActive = false
 const keys = new Set(),
   menus = new Set(),
-  dialog = $('dialog')
+  dialog = $('#pause-menu')
 let sound,
   time = 0,
   count = 0
-function tone(freq, length, volume = 0.045, end = freq * 1.5) {
+const defense = practice
+  ? null
+  : createDefense({
+      scene,
+      cam,
+      players,
+      guards,
+      combat,
+      sapling,
+      shield,
+      group,
+      ball,
+      cone,
+      mesh,
+      tone,
+      burst,
+      obstacles,
+      keyboardTest,
+    })
+function tone(freq, length, volume = 0.045, end = freq * 1.5, swell = false) {
   if (!sound || sound.state !== 'running') return
   const o = sound.createOscillator(),
     v = sound.createGain(),
@@ -467,21 +757,43 @@ function tone(freq, length, volume = 0.045, end = freq * 1.5) {
   o.type = 'triangle'
   o.frequency.value = freq
   o.frequency.exponentialRampToValueAtTime(end, t + length)
-  v.gain.value = volume
+  v.gain.value = swell ? 0.001 : volume
+  if (swell) v.gain.linearRampToValueAtTime(volume, t + length * 0.88)
   v.gain.exponentialRampToValueAtTime(0.0001, t + length)
   o.connect(v)
   v.connect(sound.destination)
   o.start()
   o.stop(t + length)
+  if (swell) return () => {
+    const now = sound.currentTime
+    if (now >= t + length) return
+    v.gain.cancelAndHoldAtTime(now)
+    v.gain.linearRampToValueAtTime(0, now + 0.014)
+    o.stop(now + 0.015)
+  }
+}
+function recoverAudio() {
+  if (!sound || document.hidden || !document.hasFocus()) return
+  if (sound.state === 'suspended' || sound.state === 'interrupted') {
+    // Browser policy may require the next click or keypress to unlock audio.
+    sound.resume().catch(() => {})
+  }
 }
 function audio() {
-  sound ??= new AudioContext()
-  if (sound.state === 'suspended') sound.resume()
+  if (!sound || sound.state === 'closed') {
+    sound = new AudioContext()
+    sound.onstatechange = recoverAudio
+  }
+  recoverAudio()
 }
 function pause() {
+  players.forEach(combat.cancelDraw)
   keys.clear()
-  if (dialog.open) dialog.close()
-  else dialog.showModal()
+  if (dialog.open) {
+    if (document.hidden || !document.hasFocus()) return
+    dialog.close()
+    audio()
+  } else dialog.showModal()
 }
 $('#pause').onclick = pause
 $('#resume').onclick = pause
@@ -492,71 +804,162 @@ dialog.oncancel = (e) => {
 }
 window.onkeydown = (e) => {
   if (e.repeat) return
+  if (defense?.ended) {
+    if (e.code === 'Enter') location.reload()
+    return
+  }
   audio()
+  if (hud.picking) {
+    if (
+      [
+        'ArrowLeft',
+        'KeyA',
+        'ArrowRight',
+        'KeyD',
+        'Enter',
+        'Space',
+        'Escape',
+        'KeyC',
+      ].includes(e.code)
+    ) {
+      e.preventDefault()
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') hud.step(-1)
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') hud.step(1)
+      else if (e.code === 'Enter' || e.code === 'Space') hud.confirm()
+      else hud.cancel()
+    }
+    return
+  }
+  if (!dialog.open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.code === 'Enter' && defense?.ready) {
+      e.preventDefault()
+      defense.start()
+      return
+    }
+    for (const [index, player] of players.entries()) {
+      const layout = player.keyboard
+      if (!layout) continue
+      const action =
+        (!keyboardTest && arrows[e.code]) ||
+        Object.keys(layout).find((name) => layout[name] === e.code)
+      if (!action) continue
+      e.preventDefault()
+      if (action === 'picker') {
+        keys.clear()
+        hud.open(index)
+      } else if (action === 'special' || action === 'ultimate') {
+        keys.add(e.code)
+        player.queued = action
+      } else {
+        keys.add(e.code)
+        if (!keyboardTest) keyboardActive = true
+      }
+      return
+    }
+  }
   if (e.code === 'Escape') {
     e.preventDefault()
     pause()
-    return
-  }
-  if (
-    !dialog.open &&
-    !e.ctrlKey &&
-    !e.altKey &&
-    [
-      'KeyW',
-      'KeyA',
-      'KeyS',
-      'KeyD',
-      'KeyX',
-      'Space',
-      'ArrowUp',
-      'ArrowDown',
-      'ArrowLeft',
-      'ArrowRight',
-    ].includes(e.code)
-  ) {
-    e.preventDefault()
-    keys.add(e.code)
-    keyboardActive = true
   }
 }
 window.onkeyup = (e) => keys.delete(e.code)
-window.onblur = () => {
+function onBackground() {
   keys.clear()
-  if (!dialog.open) pause()
+  if (!dialog.open && !hud.picking) pause()
 }
+window.onblur = onBackground
+window.addEventListener('focus', recoverAudio)
+window.addEventListener('pageshow', recoverAudio)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) onBackground()
+  else recoverAudio()
+})
 window.onpointerdown = audio
 function pressed(p, i) {
   return !!p?.buttons[i]?.pressed
 }
+const selectionInputs = new Map()
 function pads() {
   const all = Array.from(navigator.getGamepads?.() || []).filter(Boolean)
   for (const index of menus)
     if (!all.some((g) => g.index === index)) menus.delete(index)
+  for (const index of selectionInputs.keys())
+    if (!all.some((g) => g.index === index)) selectionInputs.delete(index)
   for (const p of players) if (!all.some((g) => g.index === p.id)) p.id = null
   for (const g of all) {
+    if (!sound && g.buttons.some((button) => button?.pressed)) audio()
     const menu = pressed(g, 9) && !menus.has(g.index)
     if (pressed(g, 9)) menus.add(g.index)
     else menus.delete(g.index)
+    const last = selectionInputs.get(g.index) || {}
+    const input = {
+      view: pressed(g, 8),
+      left: pressed(g, 14) || g.axes[0] < -0.6,
+      right: pressed(g, 15) || g.axes[0] > 0.6,
+      ok: pressed(g, 0),
+      back: pressed(g, 1),
+    }
+    selectionInputs.set(g.index, input)
+    if (hud.picking) {
+      const p = players[hud.playerIndex]
+      if (p.id === g.index) {
+        p.prevDefend = input.back
+        if (input.left && !last.left) hud.step(-1)
+        if (input.right && !last.right) hud.step(1)
+        if (input.ok && !last.ok) {
+          p.prevA = true
+          hud.confirm()
+        } else if ((input.back && !last.back) || (input.view && !last.view))
+          hud.cancel()
+      }
+      continue
+    }
+    if (defense?.ended) {
+      if (input.ok && !last.ok && players[0].id === g.index) location.reload()
+      continue
+    }
     if (players[0].id === g.index && menu) pause()
-    if (players.some((p) => p.id === g.index)) continue
-    const empty = players.find(
-      (p) => p.id === null && (!menu || p !== players[0] || !keyboardActive),
-    )
+    if (!players.some((p) => p.id === g.index)) {
+      const empty = players.find(
+        (p) =>
+          p.id === null &&
+          !(keyboardTest && p.keyboard) &&
+          (!menu || p !== players[0] || !keyboardActive),
+      )
+      if (
+        empty &&
+        (menu ||
+          (empty === players[0] &&
+            (!keyboardActive ||
+              pressed(g, 0) ||
+              pressed(g, 1) ||
+              pressed(g, 2) ||
+              pressed(g, 3) ||
+              pressed(g, 8) ||
+              pressed(g, 4) ||
+              pressed(g, 5) ||
+              (empty.kind === 'archer' && hypot(g.axes[2] || 0, g.axes[3] || 0) > 0.34) ||
+              hypot(...g.axes.slice(0, 2)) > 0.2)))
+      )
+        empty.id = g.index
+      else if (menu && players.length < 4 && !dialog.open) spawn(g.index)
+    }
+    const playerIndex = players.findIndex((p) => p.id === g.index)
     if (
-      empty &&
-      (menu ||
-        (empty === players[0] &&
-          (!keyboardActive ||
-            pressed(g, 0) ||
-            pressed(g, 2) ||
-            hypot(...g.axes.slice(0, 2)) > 0.2)))
-    )
-      empty.id = g.index
-    else if (menu && players.length < 4 && !dialog.open) spawn(g.index)
+      playerIndex === 0 &&
+      input.ok &&
+      !last.ok &&
+      !dialog.open &&
+      defense?.ready
+    ) {
+      defense.start()
+      players[0].prevA = true
+    }
+    if (input.view && !last.view && playerIndex >= 0 && !dialog.open)
+      hud.open(playerIndex)
   }
   $('#status').textContent =
-    all.length + ' gamepad(s) connected � ' + players.length + ' player(s)'
+    all.length + ' gamepad(s) connected · ' + players.length + ' player(s)'
   $('#join').textContent = players.length === 4 ? '4 players' : 'Join'
   return all
 }
@@ -577,79 +980,144 @@ function floor(x, z) {
     if (hypot(x - s.x, z - s.z) < s.r + 0.09) return s.h + 0.04
   return 0.03
 }
-function move(p, g, dt, renderPose = true) {
-  const key = (a, b) => +(keys.has(a) || keys.has(b)),
-    first = p === players[0]
-  let x = g?.axes[0] || 0,
-    z = g?.axes[1] || 0,
-    l = hypot(x, z)
-  let power = min(1, max(0, (l - 0.15) / 0.83))
-  if (first) {
-    let kx = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
-      kz = key('KeyS', 'ArrowDown') - key('KeyW', 'ArrowUp')
-    if (kx || kz) {
-      x = kx
-      z = kz
-      l = hypot(x, z)
-      power = 1
+// The closest straw guard doubles as a repeating archery trainer.
+const archer = guards[0] ?? { g: new T.Group() }
+const bow = group(archer.g, 0, 0.91, 0.54)
+const bowCurve = new T.CatmullRomCurve3([
+  new T.Vector3(-0.86, 0, -0.28),
+  new T.Vector3(-0.47, 0, 0.05),
+  new T.Vector3(0, 0, 0.14),
+  new T.Vector3(0.47, 0, 0.05),
+  new T.Vector3(0.86, 0, -0.28),
+])
+mesh(bow, new T.TubeGeometry(bowCurve, 24, 0.055, 8), bark, 0, 0, 0)
+for (const s of [-1, 1]) {
+  ball(bow, gold, s * 0.86, 0, -0.28, 0.081)
+  box(bow, ivory, s * 0.43, 0, -0.28, 0.87, 0.021, 0.021)
+}
+box(bow, gold, 0, 0, 0.14, 0.29, 0.14, 0.14, 0.035)
+const arrow = group(scene)
+box(arrow, bark, 0, 0, -0.42, 0.058, 0.058, 0.66)
+cone(arrow, 0xc8eeff, 0, 0, -0.12, 0, 0.12, 0.28, 5).rotation.x = pi / 2
+for (const s of [-1, 1])
+  box(arrow, 0xff4421, s * 0.053, 0, -0.69, 0.08, 0.068, 0.22).rotation.y =
+    -s * 0.4
+arrow.visible = false
+const warning = new T.MeshBasicMaterial({
+  color: 0xff522b,
+  transparent: true,
+  opacity: 0.72,
+  depthWrite: false,
+})
+const aimLine = box(scene, warning, 0, 0.06, 0, 0.064, 0.018, 1)
+aimLine.castShadow = aimLine.visible = false
+const shot = { delay: 2.4, remaining: 0, dx: 0, dz: 0 }
+
+function receiveArrow(p, blocked) {
+  p.blocked = blocked
+  p.reaction = 0.54
+  burst(
+    arrow.position.x,
+    1.12,
+    arrow.position.z,
+    p.blocked ? 0x61edff : 0xff4421,
+  )
+  if (p.blocked) {
+    tone(1240, 0.2, 0.09, 980)
+    tone(1850, 0.12, 0.05, 1680)
+  } else {
+    combat.hurt(p, 1)
+    tone(130, 0.22, 0.13, 34)
+  }
+}
+function updateArchery(dt) {
+  if (shot.remaining > 0) {
+    const travel = dt * 6.4
+    const tip = arrow.position
+    tip.x += shot.dx * travel
+    tip.z += shot.dz * travel
+    shot.remaining -= travel
+    if (
+      floor(tip.x, tip.z) > tip.y ||
+      guards
+        .slice(1)
+        .some(
+          (g) =>
+            g.hp &&
+            g.altitude < tip.y &&
+            hypot(tip.x - g.x, tip.z - g.z) < 0.45,
+        )
+    )
+      shot.remaining = 0
+    else
+      for (const p of players) {
+        if (p.evade || p.respawn || p.invulnerable > 0 || p.y > tip.y) continue
+        const dx = tip.x - p.x,
+          dz = tip.z - p.z
+        const distance = hypot(dx, dz)
+        const forward = dx * sin(p.angle) + dz * cos(p.angle)
+        const blocked =
+          p.blocking &&
+          distance <= shield.radius &&
+          forward >= distance * shield.cosine - 1e-8 &&
+          dx * shot.dx + dz * shot.dz < 0
+        if (!blocked && distance > 0.43) continue
+        receiveArrow(p, blocked)
+        shot.remaining = 0
+        break
+      }
+    if (shot.remaining <= 0) arrow.visible = false
+    return
+  }
+  let distance = 9,
+    target
+  for (const p of players) {
+    const d = hypot(p.x - archer.x, p.z - archer.z)
+    if (!p.respawn && d < distance) {
+      distance = d
+      target = p
     }
   }
-  x = (x / (l || 1)) * power
-  z = (z / (l || 1)) * power
-  const a = pressed(g, 0) || (first && keys.has('Space')),
-    b = pressed(g, 2) || (first && keys.has('KeyX'))
-  p.jump -= dt
-  p.buffer -= dt
-  p.chain -= dt
-  p.attack -= dt
-  if (a && !p.prevA) p.jump = 0.135
-  if (b && !p.prevX) p.buffer = 0.18
-  p.prevA = a
-  p.prevX = b
-  p.coyote = p.ground ? 0.105 : p.coyote - dt
-  if (p.jump > 0 && p.coyote > 0) {
-    p.vy = 10.2
-    p.ground = false
-    p.coyote = 0
-    p.jump = 0
-    tone(320, 0.15)
+  aimLine.visible = false
+  if (
+    !target ||
+    archer.hit > 0 ||
+    !archer.hp ||
+    archer.freeze ||
+    archer.altitude ||
+    archer.rise
+  ) {
+    shot.delay = 1.35
+    return
   }
-  if (power && p.attack < 0.115) {
-    const delta = Math.atan2(x, z) - p.angle
-    p.angle += Math.atan2(sin(delta), cos(delta)) * min(1, dt * 26)
+  shot.delay -= dt
+  // Lock the direction before release so players can sidestep the shot.
+  if (shot.delay > 0.42) {
+    shot.dx = (target.x - archer.x) / distance
+    shot.dz = (target.z - archer.z) / distance
+    archer.g.rotation.y = Math.atan2(shot.dx, shot.dz)
   }
-  if (p.buffer > 0 && p.attack <= 0) {
-    p.combo = p.chain > 0 ? (p.combo + 1) % 3 : 0
-    p.chain = 0.63
-    p.buffer = 0
-    p.duration = p.combo === 2 ? 0.42 : 0.29
-    p.attack = p.duration
-    p.struck = false
-    p.vx += sin(p.angle) * 2.85
-    p.vz += cos(p.angle) * 2.85
-    tone(210, 0.14, 0.055, 42)
+  if (shot.delay > 0.85) return
+  if (shot.delay > 0) {
+    aimLine.visible = true
+    aimLine.rotation.y = archer.g.rotation.y
+    aimLine.scale.z = distance
+    aimLine.position.set(
+      archer.x + (shot.dx * distance) / 2,
+      0.06,
+      archer.z + (shot.dz * distance) / 2,
+    )
+    warning.opacity = 0.45 + 0.45 * sin(shot.delay * 21) ** 2
+    return
   }
-  const swing = p.attack > 0,
-    progress = swing ? 1 - p.attack / p.duration : 0
-  let speed = 6.7 * (swing ? 0.66 : 1),
-    dx = x * speed - p.vx,
-    dz = z * speed - p.vz
-  let accel = p.ground
-    ? !power
-      ? 40
-      : p.vx * x + p.vz * z < 0
-        ? 60
-        : 34
-    : power
-      ? 24
-      : 8
-  const step = min(1, (accel * dt) / (hypot(dx, dz) || 1))
-  p.vx += dx * step
-  p.vz += dz * step
-  p.x += dt * p.vx
-  p.z += dt * p.vz
-  p.vy -= dt * (p.vy > 0 ? (a ? 26 : 58) : 34)
-  p.y += p.vy * dt
+  arrow.position.set(archer.x + shot.dx * 0.67, 1.11, archer.z + shot.dz * 0.67)
+  arrow.rotation.y = archer.g.rotation.y
+  arrow.visible = true
+  shot.remaining = 9
+  shot.delay = 1.85
+  tone(670, 0.11, 0.04, 200)
+}
+function constrainPosition(p) {
   for (const obj of [...obstacles, ...steps]) {
     if (obj.h && p.y >= obj.h - 0.04) continue
     let u = p.x - obj.x,
@@ -661,36 +1129,290 @@ function move(p, g, dt, renderPose = true) {
       p.z += v * (r / d - 1)
     }
   }
-  p.x = min(12, max(-12, p.x))
-  p.z = min(9, max(-9, p.z))
+  if (practice) {
+    p.x = min(12, max(-12, p.x))
+    p.z = min(9, max(-9, p.z))
+  } else {
+    const scale = max(1, fraction(p.x, p.z) / 0.953)
+    p.x /= scale
+    p.z /= scale
+  }
+}
+
+// Remember the direction at the player's deliberate stick extension. Returning
+// toward center (including spring rebound) must not steer the arrow or guide.
+function rememberBowAim(draw, tilt, heading) {
+  draw.peakTilt = Math.max(draw.peakTilt ?? 0, Math.min(1, tilt))
+  if (tilt >= draw.peakTilt * 0.85) draw.heading = heading
+  return draw.heading
+}
+
+// Sample the entire blink path in one simulation tick.
+function advanceEvade(p, spec, dt) {
+  const action = p.evade
+  const before = action.progress
+  action.progress = min(1, before + dt / spec.duration)
+  const travel = spec.instant
+    ? (before === 0 ? spec.distance : 0)
+    // Push off quickly, then brake as the leading foot plants.
+    : spec.distance * (action.progress - before) * (1.4 - 0.4 * (action.progress + before))
+  const steps = Math.ceil(travel / 0.15)
+  for (let i = 0; i < steps; i++) {
+    p.x += sin(p.angle) * travel / steps
+    p.z += cos(p.angle) * travel / steps
+    constrainPosition(p)
+  }
+  if (spec.instant && before === 0) burst(p.x, p.y + 1, p.z, 0x79edff)
+  if (action.progress >= 1) p.evade = null
+}
+
+function move(p, g, dt, renderPose = true) {
+  combat.updateHero(p, dt)
+  if (p.respawn) {
+    p.queued = null
+    return
+  }
+  const kit = classes[p.kind]
+  const key = (action, arrow) =>
+    !!p.keyboard &&
+    (keys.has(p.keyboard[action]) ||
+      (!keyboardTest && !!arrow && keys.has(arrow)))
+  let x = g?.axes[0] || 0,
+    z = g?.axes[1] || 0,
+    l = hypot(x, z)
+  let power = min(1, max(0, (l - 0.15) / 0.83))
+  let keyboardMove = false
+  if (p.keyboard) {
+    let kx = key('right', 'ArrowRight') - key('left', 'ArrowLeft'),
+      kz = key('down', 'ArrowDown') - key('up', 'ArrowUp')
+    if (kx || kz) {
+      keyboardMove = true
+      x = kx
+      z = kz
+      l = hypot(x, z)
+      power = 1
+    }
+  }
+  x = (x / (l || 1)) * power
+  z = (z / (l || 1)) * power
+  // Separate engage and release thresholds prevent drift from starting a draw.
+  const rx = g?.axes[2] || 0, rz = g?.axes[3] || 0
+  const tilt = hypot(rx, rz)
+  const wasAiming = p.stickAim
+  p.stickAim = p.kind === 'archer' && tilt >= (wasAiming ? 0.22 : 0.34)
+  const wasTrigger = p.bowTrigger
+  p.bowTrigger = p.kind === 'archer' && pressed(g, 7)
+  // Steering a trigger shot or fan must not fire a second shot on stick release.
+  const stickReleased = wasAiming && !p.stickAim && !!g && !p.stickConsumed && !p.bowTrigger
+  if (!p.stickAim) p.stickConsumed = false
+  else if (p.bowTrigger) p.stickConsumed = true
+  const bowStick = p.stickAim && (!p.stickConsumed || p.bowTrigger)
+  if (kit.drawTime) p.aimHold = g && !keyboardMove ? max(0, p.aimHold - dt) : 0
+  if ((wasAiming || wasTrigger) && !g && p.draw) combat.cancelDraw(p)
+  if (bowStick && tilt >= 0.34 && !p.cast && !p.evade && !p.rapid) {
+    // Ignore rebound after the shot, too, until the bow can draw again.
+    if (p.attack <= dt) {
+      const heading = Math.atan2(rx, rz)
+      p.angle = p.draw ? rememberBowAim(p.draw, tilt, heading) : heading
+    }
+  }
+  const a = pressed(g, 0) || key('jump'),
+    attack = key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2)),
+    defend = pressed(g, 1) || key('guard'),
+    guard = defend && !kit.evade,
+    dodge = defend && !p.prevDefend && kit.evade
+  p.prevDefend = defend
+  p.jump -= dt
+  p.buffer -= dt
+  p.chain -= dt
+  p.attack -= dt
+  const yButton = pressed(g, 3),
+    bumpers = pressed(g, 4) && pressed(g, 5)
+  const request =
+    bumpers && !p.prevUlt
+      ? 'ultimate'
+      : yButton && !p.prevY
+        ? 'special'
+        : p.queued
+  p.queued = null
+  p.prevUlt = bumpers
+  p.prevY = yButton
+  const held = (type) => type === 'ultimate'
+    ? bumpers || key('ultimate')
+    : yButton || key('special')
+  if (request && (!kit.casts[request].chargeUntil || held(request)))
+    combat.startCast(p, request)
+  if (p.cast?.charging && !held(p.cast.type)) combat.endCast(p)
+  if (p.cast?.area.effect === 'fan') {
+    if (p.stickAim) p.stickConsumed = true
+    if (p.cast.marker) {
+      if (tilt >= 0.34) {
+        rememberBowAim(p.cast, tilt, Math.atan2(rx, rz))
+      } else if (!p.stickAim) {
+        p.cast.peakTilt = 0
+        if (keyboardMove) p.cast.heading = Math.atan2(x, z)
+      }
+    }
+  }
+  if (dodge && !p.evade && !p.cast && p.attack <= 0 && p.ground &&
+      p.energy >= dodge.cost) {
+    combat.cancelDraw(p)
+    p.energy -= dodge.cost
+    p.aimHold = 0
+    p.evade = { progress: 0 }
+    if (power) p.angle = Math.atan2(x, z)
+    p.vx = p.vz = p.jump = p.buffer = 0
+    if (dodge.instant) burst(p.x, p.y + 1, p.z, 0xad80ff)
+    tone(dodge.instant ? 490 : 190, dodge.duration, 0.05, dodge.instant ? 1200 : 60)
+  }
+  const whirl = p.cast?.area.turns && !p.cast.charging
+  const strafing = p.cast?.charging || whirl
+  if (p.cast && !strafing) {
+    p.blocking = false
+    p.brace = 0
+    p.prevA = a
+    p.prevX = attack
+    p.reaction = max(0, p.reaction - dt)
+    p.sector.visible = false
+    combat.advanceCast(p, dt)
+    if (renderPose) {
+      p.root.position.set(p.x, p.y, p.z)
+      p.root.rotation.y = p.angle
+      p.pose(p, 0, 0, false, time)
+    }
+    return
+  }
+  if (!p.evade && !strafing && a && !p.prevA) p.jump = 0.135
+  if (p.evade || guard || strafing) p.buffer = 0
+  else if ((attack && !p.prevX) || (p.rapid && stickReleased)) p.buffer = 0.18
+  p.prevA = a
+  p.prevX = attack
+  const blocking = !strafing && guard && p.attack <= 0
+  p.blocking = blocking
+  p.brace = T.MathUtils.damp(p.brace, blocking ? 1 : 0, 29, dt)
+  p.reaction = max(0, p.reaction - dt)
+  p.coyote = p.ground ? 0.105 : p.coyote - dt
+  if (p.jump > 0 && p.coyote > 0) {
+    p.vy = 10.2
+    p.ground = false
+    p.coyote = 0
+    p.jump = 0
+    tone(320, 0.15)
+  }
+  // Keep the final stick heading through release, even with left-stick input.
+  const aimLocked = p.aimHold > 0 || (!p.rapid && (bowStick || stickReleased ||
+    ((p.bowTrigger || wasTrigger) && p.draw?.heading != null)))
+  if (!aimLocked && !p.evade && !strafing && power && p.attack < 0.115) {
+    const delta = Math.atan2(x, z) - p.angle
+    p.angle += Math.atan2(sin(delta), cos(delta)) * min(1, dt * 26)
+  }
+  let releaseStage
+  if (p.rapid) {
+    if (p.buffer > 0 && p.attack <= 0) {
+      p.buffer = 0
+      releaseStage = 'rapid'
+      p.attack = kit.casts.ultimate.interval
+      p.duration = p.attack / (1 - primaryRelease)
+      p.struck = true
+    }
+  } else if (kit.drawTime) {
+    if (!attack) {
+      p.buffer = 0
+      if (p.draw && p.draw.stage !== 'drawing') {
+        releaseStage = p.draw.stage
+        if (p.draw.heading != null) p.angle = p.draw.heading
+      }
+      combat.cancelDraw(p)
+      if (releaseStage) {
+        // Resume the bow animation at release and play only its recovery.
+        p.duration = kit.primaryTime
+        p.attack = p.duration * (1 - primaryRelease)
+        p.struck = true
+      }
+    } else if (p.draw || ((p.buffer > 0 || bowStick || p.bowTrigger) && p.attack <= 0 && !p.evade)) {
+      p.buffer = 0
+      combat.drawBow(p, dt)
+      if (p.stickAim && p.draw.heading == null) rememberBowAim(p.draw, tilt, p.angle)
+    }
+  } else if (p.buffer > 0 && p.attack <= 0) {
+    p.combo = !kit.projectile && p.chain > 0 ? (p.combo + 1) % 3 : 0
+    p.chain = 0.63
+    p.buffer = 0
+    p.duration = p.combo === 2 ? 0.52 : kit.primaryTime
+    p.attack = p.duration
+    p.struck = false
+    if (p.combo !== 2 && !kit.projectile) {
+      p.vx += sin(p.angle) * 2.85
+      p.vz += cos(p.angle) * 2.85
+    }
+    if (!kit.projectile) tone(210, 0.14, 0.055, 42)
+  }
+  const swing = p.attack > 0,
+    progress = swing ? 1 - p.attack / p.duration : 0
+  const spin = swing && p.combo === 2
+  // Aim with the movement input above, then stop even an in-progress sprint.
+  if (p.draw) p.vx = p.vz = 0
+  if (p.evade || p.draw) x = z = power = 0
+  const speed =
+      whirl ? p.cast.area.moveSpeed :
+      6.7 * (blocking || strafing ? 0.3 : spin ? 0.19 : swing ? 0.66 : 1),
+    dx = x * speed - p.vx,
+    dz = z * speed - p.vz
+  const along = p.vx * x + p.vz * z
+  let accel = power ? 24 : 8
+  if (p.ground) {
+    // Brake harder than we launch. Cancel sideways momentum on turns.
+    const lateral = abs(p.vx * z - p.vz * x)
+    if (swing && !spin) accel = !power ? 40 : along < 0 ? 60 : 34
+    else if (!power || spin) accel = 112
+    else if (along < 0 || lateral > 2) accel = 132
+    else accel = hypot(p.vx, p.vz) > power * speed ? 100 : 60
+  }
+  const step = min(1, (accel * dt) / (hypot(dx, dz) || 1))
+  p.vx += dx * step
+  p.vz += dz * step
+  const lastX = p.x,
+    lastZ = p.z
+  if (p.evade) advanceEvade(p, kit.evade, dt)
+  p.x += dt * p.vx
+  p.z += dt * p.vz
+  p.vy -= dt * (p.vy > 0 ? (a ? 26 : 58) : 34)
+  p.y += p.vy * dt
+  constrainPosition(p)
   let ground = floor(p.x, p.z)
   p.ground = p.y <= ground && p.vy <= 0
   if (p.ground) {
     p.y = ground
     p.vy = 0
   }
-  if (swing && progress > 0.19 && !p.struck) {
+  if (strafing) combat.advanceCast(p, dt)
+  if (releaseStage) combat.launch(p, releaseStage === 'perfect')
+  if (p.draw && renderPose) combat.aimBow(p)
+  // Trigger contact when the cut crosses the forward direction.
+  if (swing && progress >= (kit.projectile ? primaryRelease : 0.31) && !p.struck) {
     p.struck = true
-    for (let target of guards) {
-      let u = target.x - p.x,
-        v = target.z - p.z
-      if (
-        hypot(u, v) < 2.27 &&
-        p.y < 1.45 &&
-        (p.combo === 2 || u * sin(p.angle) + v * cos(p.angle) > 0.05)
-      ) {
-        target.hit = 0.34
-        burst(target.x, 1.25, target.z, ivory)
-        tone(145, 0.19, 0.16, 36)
-        g?.vibrationActuator
-          ?.playEffect?.('dual-rumble', {
-            duration: 70,
-            strongMagnitude: 0.35,
-            weakMagnitude: 0.65,
-          })
-          .catch(() => {})
+    if (kit.projectile) combat.launch(p)
+    else
+      for (let target of guards) {
+        let u = target.x - p.x,
+          v = target.z - p.z
+        if (
+          target.hp > 0 &&
+          hypot(u, v) < attackRange &&
+          overlapsHeight(target, p.y + 0.95, p.y + 1.9) &&
+          (p.combo === 2 || u * sin(p.angle) + v * cos(p.angle) > 0.05)
+        ) {
+          combat.damage(target, kit.hits[p.combo])
+          tone(145, 0.19, 0.16, 36)
+          g?.vibrationActuator
+            ?.playEffect?.('dual-rumble', {
+              duration: 70,
+              strongMagnitude: 0.35,
+              weakMagnitude: 0.65,
+            })
+            .catch(() => {})
+        }
       }
-    }
   }
   for (let item of crystals)
     if (
@@ -707,12 +1429,20 @@ function move(p, g, dt, renderPose = true) {
         tone(880, 0.7, 0.07, 1760)
       }
     }
-  const run = min(1, hypot(p.vx, p.vz) / 6.7)
-  if (p.ground) p.phase += dt * (run > 0 ? 6 * Math.sqrt(run) + 11 * run : 0)
+  const distance = hypot(p.x - lastX, p.z - lastZ)
+  const run = dt > 0 && !p.evade ? min(1, distance / (dt * 6.7)) : 0
+  if (p.ground && run > 0) {
+    const backingUp = p.kind === 'archer' &&
+      (p.x - lastX) * sin(p.angle) + (p.z - lastZ) * cos(p.angle) < -distance * 0.1
+    p.phase += (backingUp ? -dt : dt) * (6 * Math.sqrt(run) + 11 * run)
+  }
   if (!renderPose) return
   p.root.position.set(p.x, p.y, p.z)
   p.root.rotation.y = p.angle
   p.shadow.position.set(p.x, ground + 0.017, p.z)
+  p.sector.visible = blocking && $('#showBlock').checked
+  p.sector.position.set(p.x, ground + 0.046, p.z)
+  p.sector.rotation.y = p.angle
   p.pose(p, run, progress, swing, time)
 }
 let cx = -1,
@@ -728,9 +1458,11 @@ function frame(now) {
   let dt = max(0, min(0.05, (now - last) / 1000))
   last = now
   const all = pads()
-  if (!dialog.open) {
+  if (hud.picking) keys.clear()
+  if (dialog.open || hud.picking || defense?.ended) players.forEach(combat.cancelDraw)
+  if (!dialog.open && !hud.picking && !defense?.ended) {
     time += dt
-    for (let n = 0; n < 3; n++)
+    for (let n = 0; n < 3; n++) {
       for (let p of players)
         move(
           p,
@@ -738,9 +1470,9 @@ function frame(now) {
           dt / 3,
           n === 2,
         )
-    for (let t of guards) {
-      t.hit = max(0, t.hit - dt)
-      t.g.rotation.x = -sin(t.hit * 25) * t.hit * 1.6
+      if (practice) updateArchery(dt / 3)
+      else defense.step(dt / 3)
+      combat.step(dt / 3)
     }
     crystals.forEach(({ o, y }, i) => {
       o.position.y = y + 0.79 + 0.105 * sin(time * 3 + i)
@@ -758,31 +1490,58 @@ function frame(now) {
         sparks.splice(j, 1)
       }
     }
-    const xs = players.map((p) => p.x),
-      zs = players.map((p) => p.z),
+    const subjects = practice
+      ? players
+      : [{ x: 0, z: 0 }, ...players.filter((p) => !p.respawn)]
+    const xs = subjects.map((p) => p.x),
+      zs = subjects.map((p) => p.z),
       aspect = innerWidth / innerHeight
     const ease = 1 - Math.exp(-6 * dt)
     cx += ((max(...xs) + min(...xs)) / 2 - cx) * ease
     cz += ((max(...zs) + min(...zs)) / 2 - 0.5 - cz) * ease
+    const desired = defense?.ready
+      ? max(33, 20 * aspect)
+      : max(
+          17,
+          10.8 * aspect,
+          max(...xs) - min(...xs) + 5,
+          (0.64 * (max(...zs) - min(...zs)) + (practice ? 7 : 9)) * aspect,
+        )
     width +=
-      (max(
-        17,
-        10.8 * aspect,
-        max(...xs) - min(...xs) + 5,
-        (0.64 * (max(...zs) - min(...zs)) + 7) * aspect,
-      ) -
-        width) *
-      ease
+      (desired - width) * (1 - Math.exp(-(desired > width ? 10 : 3) * dt))
+    if (defense?.ready) {
+      width = desired
+      cx = 0
+      cz = 0
+    }
+    if (defense) {
+      for (const p of subjects)
+        width = max(
+          width,
+          2 * abs(p.x - cx) + 3,
+          (1.24 * abs(p.z - cz) + 7.8) * aspect,
+        )
+    }
     cam.left = -width / 2
     cam.right = width / 2
     cam.top = width / 2 / aspect
     cam.bottom = -cam.top
-    cam.position.set(cx, 19, cz + 24)
-    cam.lookAt(cx, 0.55, cz)
+    const shake = max(...players.map((p) => p.shake))
+    for (const p of players) p.shake = max(0, p.shake - dt)
+    const tx = cx + shake * 0.44 * sin(time * 115),
+      tz = cz + shake * 0.49 * cos(time * 99)
+    cam.position.set(tx, 19, tz + 24)
+    cam.lookAt(tx, 0.55, tz)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     for (let p of players) {
-      let v = new T.Vector3(p.x, p.y + 2.73, p.z).project(cam)
+      p.label.toggleAttribute('data-rapid', !!p.rapid)
+      p.label.style.color = p.blocking ? '#8fffff' : ''
+      let v = new T.Vector3(
+        p.x,
+        p.y + (p.kind === 'wizard' ? 3.44 : 2.8),
+        p.z,
+      ).project(cam)
       p.label.style.left = ((1 + v.x) * innerWidth) / 2 + 'px'
       p.label.style.top = ((1 - v.y) * innerHeight) / 2 + 'px'
     }
@@ -793,8 +1552,11 @@ function frame(now) {
       )
       t.g.scale.y += ((hidden ? 0.18 : 1) * t.s - t.g.scale.y) * min(1, dt * 16)
     }
+    defense?.draw()
+    combat.draw(dt, cam)
     renderer.render(scene, cam)
   }
+  hud.update()
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

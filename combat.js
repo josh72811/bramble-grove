@@ -1,0 +1,610 @@
+import * as T from 'three'
+import { classes, castArea, contains, contact, drawStage, overlapsHeight, spinTurns } from './classes.js'
+import { createEffects } from './effects.js'
+
+const { sin, cos, max, min, hypot } = Math
+
+// Use simulation time for damage text and HP so class selection and pause freeze both.
+export function createCombat(scene, guards, tone, burst, floor) {
+  const effects = createEffects(scene)
+  const locks = new Map()
+  const shots = [],
+    labels = []
+  const overlay = document.createElement('div')
+  overlay.id = 'battle-feedback'
+  document.body.append(overlay)
+  for (const target of guards) prepare(target)
+  function prepare(target, hp = 3) {
+    Object.assign(target, {
+      hp,
+      maxHp: hp,
+      altitude: 0,
+      rise: 0,
+      freeze: 0,
+      respawn: 0,
+    })
+    const bar = document.createElement('div')
+    bar.className = 'enemy-health'
+    bar.append(document.createElement('span'))
+    overlay.append(bar)
+    target.bar = bar
+    const ice = new T.Mesh(
+      new T.OctahedronGeometry(1),
+      new T.MeshStandardMaterial({
+        color: 0x8cefff,
+        emissive: 0x0784bb,
+        transparent: true,
+        opacity: 0.55,
+        flatShading: true,
+      }),
+    )
+    ice.scale.set(1.02, 1.56, 0.95)
+    ice.position.y = 0.89
+    ice.visible = false
+    target.g.add(ice)
+    target.ice = ice
+  }
+
+  function damageNumber(target, amount, color, heavy = false, critical = false) {
+    const label = document.createElement('div')
+    label.className = 'damage-number' + (heavy ? ' heavy' : '')
+    if (critical) label.classList.add('critical')
+    label.textContent = String(amount)
+    label.style.color = color
+    overlay.append(label)
+    const offset = labels.filter((l) => l.target === target).length
+    labels.push({
+      target,
+      label,
+      critical,
+      x: target.x,
+      z: target.z,
+      y: target.enemy ? target.altitude + target.bodyOffset + target.hitHeight + 0.5
+        : (target.y ?? target.altitude) + 2.2,
+      age: 0,
+      side: offset % 2 ? 1 : -1,
+    })
+  }
+  function damage(
+    target,
+    amount,
+    { launch = 0, freeze = 0, heavy = false, critical = false } = {},
+  ) {
+    if (target.hp <= 0) return
+    target.hp = max(0, target.hp - amount)
+    target.hit = 0.34
+    target.freeze = max(target.freeze, freeze)
+    if (launch) target.rise = launch
+    damageNumber(
+      target,
+      amount,
+      freeze ? '#a0faff' : heavy ? '#ffdd63' : '#fff9da',
+      heavy,
+      critical,
+    )
+    effects.goldSparks(target, heavy || critical)
+    if (!target.hp && !target.enemy) target.respawn = 3.5
+  }
+
+  function endCast(p) {
+    if (p.cast?.charging) p[p.cast.type + 'CD'] = p.cast.area.cancelCD
+    p.cast?.marker?.dispose()
+    p.cast = null
+  }
+  function hurt(p, amount) {
+    if (p.evade || p.respawn || p.invulnerable > 0) return
+    p.hp = max(0, p.hp - amount)
+    damageNumber(p, amount, '#ff8367')
+    if (p.hp) return
+    endCast(p)
+    cancelDraw(p)
+    endRapid(p)
+    p.aimHold = 0
+    p.respawn = 2.5
+    p.blocking = false
+    p.attack = p.chain = p.buffer = p.jump = 0
+    p.root.visible = p.sector.visible = p.shadow.visible = false
+    p.label.hidden = true
+    burst(p.x, p.y + 1, p.z, 0xf85439)
+  }
+  function updateHero(p, dt) {
+    const pool = classes[p.kind].resource
+    if (pool) p.energy = min(pool.max, p.energy + dt * pool.regen)
+    if (p.rapid) {
+      p.rapid = max(0, p.rapid - dt)
+      if (p.rapid < 1e-9) {
+        endRapid(p)
+      }
+    }
+    p.invulnerable = max(0, p.invulnerable - dt)
+    p.specialCD = max(0, p.specialCD - dt)
+    p.ultimateCD = max(0, p.ultimateCD - dt)
+    if (!p.respawn) return
+    p.respawn = max(0, p.respawn - dt)
+    if (p.respawn) return
+    Object.assign(p, {
+      hp: p.maxHp,
+      invulnerable: 1.3,
+      x: p.startX,
+      z: p.startZ,
+      y: 0.03,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      ground: true,
+      brace: 0,
+      reaction: 0,
+    })
+    p.root.visible = p.shadow.visible = true
+    p.label.hidden = false
+    burst(p.x, 0.4, p.z, 0x7affa2)
+  }
+
+  function startCast(p, type) {
+    if (p.evade || p.cast || p.attack > 0 || !p.ground || p.respawn || p[type + 'CD'] > 0)
+      return false
+    const kit = classes[p.kind]
+    const spec = kit.casts[type]
+    if (spec.cost && p.energy < spec.cost) return false
+    cancelDraw(p)
+    if (spec.effect === 'rapid') {
+      p.rapid = spec.duration
+      addTargetIcon(p)
+      p.ultimateCD = kit.ultimateCD
+      p.buffer = 0
+      burst(p.x, p.y + 1, p.z, 0x72ffcf)
+      tone(440, 0.28, 0.07, 1320)
+      return true
+    }
+    const area = castArea(p, spec)
+    const marker = effects.telegraph(area.effect, area)
+    if (spec.cost) p.energy -= spec.cost
+    p.cast = { type, area, marker, progress: 0, charging: !!area.chargeUntil }
+    p.jump = p.chain = p.buffer = 0
+    if (p.cast.charging) {
+      tone(165, 0.12, 0.05, 260)
+    } else {
+      p[type + 'CD'] = kit[type + 'CD']
+      p.vx = p.vz = 0
+      tone(
+        type === 'ultimate' ? 96 : 155,
+        area.duration * contact,
+        0.07,
+        710,
+      )
+    }
+    return true
+  }
+  function advanceSpin(p, cast, previous) {
+    const { area, marker, progress } = cast
+    area.x = p.x
+    area.y = p.y
+    area.z = p.z
+    if (cast.charging) {
+      marker.root.position.set(p.x, p.y, p.z)
+      marker.set(min(1, progress / area.chargeUntil))
+      if (progress < area.chargeUntil) return
+      marker.dispose()
+      cast.marker = null
+      cast.charging = false
+      // Each target takes the full hit once, even across multiple turns.
+      cast.hits = new Set()
+      cast.turn = -1
+      p.ultimateCD = classes[p.kind].ultimateCD
+    }
+    const hits = cast.hits
+    const to = spinTurns(area, progress)
+    // Split at each revolution boundary, including frames crossing the seam.
+    const circle = 2 * Math.PI
+    for (let from = spinTurns(area, previous); from < to;) {
+      const turn = Math.floor(from)
+      const end = min(turn + 1, to)
+      if (turn !== cast.turn) {
+        cast.turn = turn
+        tone(520, 0.21, 0.06, 85)
+      }
+      for (const target of guards) {
+        if (!target.hp || hits.has(target) || !contains(area, target))
+          continue
+        const dx = target.x - area.x,
+          dz = target.z - area.z
+        const angle = Math.atan2(dx, dz) - area.angle - area.startAngle
+        const middle = ((from + end) * circle) / 2
+        const delta = Math.atan2(sin(angle - middle), cos(angle - middle))
+        const margin = Math.asin(min(1, 0.32 / max(0.32, hypot(dx, dz))))
+        if (
+          Math.abs(delta) > ((end - from) * circle) / 2 + margin &&
+          hypot(dx, dz) > 0.32
+        )
+          continue
+        hits.add(target)
+        damage(target, area.damage, { launch: area.launch, heavy: true })
+        p.shake = 0.16
+      }
+      from = end
+    }
+  }
+  function advanceCast(p, dt) {
+    const cast = p.cast
+    if (!cast) return
+    const area = cast.area
+    const previous = cast.progress
+    cast.progress = min(1, cast.progress + dt / area.duration)
+    if (area.turns) advanceSpin(p, cast, previous)
+    else if (cast.marker) {
+      if (area.effect === 'fan') {
+        if (cast.heading != null) p.angle = cast.heading
+        else if (p.rapid) faceTarget(p, nearestTarget(p, area.range))
+        area.angle = p.angle
+        cast.marker.root.rotation.y = area.angle
+      }
+      if (cast.charging) {
+        area.x = p.x
+        area.z = p.z
+        area.y = floor(p.x, p.z)
+        cast.marker.root.position.set(area.x, area.y, area.z)
+        if (cast.progress >= area.chargeUntil) {
+          cast.charging = false
+          p.vx = p.vz = 0
+          tone(390, 0.16, 0.05, 1150)
+        }
+      }
+      cast.marker.set(min(1, cast.progress / (area.chargeUntil ?? contact)))
+      if (cast.progress >= contact) {
+        if (area.chargeUntil) p.specialCD = classes[p.kind].specialCD
+        cast.marker.dispose()
+        cast.marker = null
+        if (area.effect === 'fan') {
+          launch(p, false, area)
+        } else {
+          effects.impact(area.effect, area)
+          for (const guard of guards) {
+            if (contains(area, guard))
+              damage(guard, area.damage, { ...area, heavy: true })
+          }
+        }
+        const ultimate = cast.type === 'ultimate'
+        tone(ultimate ? 145 : 210, ultimate ? 0.62 : 0.38, 0.22, 32)
+        tone(area.freeze ? 1030 : 480, 0.23, 0.095, area.freeze ? 1870 : 65)
+        p.shake = ultimate ? 0.28 : area.effect === 'smash' ? 0.21 : 0.14
+      }
+    }
+    if (cast.progress >= 1) endCast(p)
+  }
+
+  function shotOrigin(p, point, angle = p.angle) {
+    return point.set(p.x + 0.45 * sin(angle), p.y + 1.12, p.z + 0.45 * cos(angle))
+  }
+  // Give ground enemies extra shoulder room in both the guide and actual flight.
+  const arrowReach = 0.62
+  function shotOverlaps(g, distance, y, size, reach = arrowReach) {
+    const padding = g.enemy && g.type !== 'F' ? 0.14 : 0
+    return distance < reach + padding && overlapsHeight(g, y - size - padding, y + size)
+  }
+  function shotTarget(x, y, z, size, reach) {
+    return guards.find(g => g.hp && shotOverlaps(g, hypot(g.x - x, g.z - z), y, size, reach))
+  }
+  function addTargetIcon(p) {
+    const icon = document.createElement('div')
+    icon.className = p.rapid ? 'rapid-target' : 'rapid-target bow-target'
+    icon.style.setProperty('--player', p.label.style.getPropertyValue('--c'))
+    icon.innerHTML = `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6">
+      <circle cx="16" cy="16" r="${p.rapid ? 12 : 10}"/>
+      <path d="M16 1v8m0 14v8M1 16h8m14 0h8"/>
+      <circle cx="16" cy="16" r="3.5" fill="var(--player)" stroke="white" stroke-width="1.5"/>
+    </svg>`
+    icon.hidden = true
+    overlay.append(icon)
+    locks.set(p, { icon, position: new T.Vector3(), offset: new T.Vector3() })
+  }
+
+  function removeTargetIcon(p) {
+    locks.get(p)?.icon.remove()
+    locks.delete(p)
+  }
+
+  function cancelDraw(p) {
+    if (!p.draw) return
+    p.draw.stopSound?.()
+    p.draw.guide.dispose()
+    removeTargetIcon(p)
+    p.draw = null
+    p.label.removeAttribute('data-draw')
+    p.label.style.removeProperty('--draw')
+  }
+  function drawBow(p, dt) {
+    const bow = classes[p.kind]
+    if (!p.draw) {
+      const percent = seconds => (100 * seconds / bow.meterTime) + '%'
+      p.label.style.setProperty('--minimum', percent(bow.minDraw))
+      p.label.style.setProperty('--perfect-start', percent(bow.drawTime))
+      p.label.style.setProperty('--perfect-end', percent(bow.perfectEnd))
+      p.draw = {
+        elapsed: 0,
+        stage: 'drawing',
+        progress: 0,
+        guide: effects.arrowGuide(),
+        stopSound: tone(185, bow.drawTime, 0.037, 620, true),
+      }
+    }
+    const draw = p.draw
+    const previous = draw.stage
+    draw.elapsed = min(bow.meterTime, draw.elapsed + dt)
+    draw.progress = min(1, draw.elapsed / bow.drawTime)
+    draw.stage = drawStage(draw.elapsed)
+    if (draw.stage === 'perfect' && previous !== 'perfect') {
+      tone(880, 0.12, 0.045, 1320)
+      tone(1320, 0.19, 0.018, 1320)
+    }
+  }
+  // Keep the horizontal ray under manual control. A nearer ground target
+  // takes priority over a Swoop farther along the same shot.
+  function quickShotPitch(origin, angle, range) {
+    const dx = sin(angle), dz = cos(angle)
+    let nearest = range, pitch = 0
+    for (const g of guards) {
+      if (!g.hp) continue
+      const x = g.x - origin.x, z = g.z - origin.z
+      const along = x * dx + z * dz
+      if (along <= 0 || along > nearest) continue
+      const side = Math.abs(x * dz - z * dx)
+      if (g.type === 'F') {
+        if (side >= arrowReach) continue
+        const rise = aimHeight(g) - origin.y
+        if (hypot(along, rise) > range) continue
+        pitch = Math.atan2(rise, along)
+      } else if (shotOverlaps(g, side, origin.y, 0.05)) {
+        pitch = 0
+      } else continue
+      nearest = along
+    }
+    return pitch
+  }
+
+  const origin = new T.Vector3()
+  function aimBow(p) {
+    const { stage, elapsed, guide } = p.draw
+    const range = classes[p.kind].range
+    shotOrigin(p, origin)
+    const pitch = quickShotPitch(origin, p.angle, range)
+    const dx = sin(p.angle) * cos(pitch), dz = cos(p.angle) * cos(pitch)
+    const dy = sin(pitch)
+    let length = 0
+    p.draw.pitch = pitch
+    p.draw.flyer = null
+    while (length < range) {
+      length = min(range, length + 0.1)
+      const x = origin.x + length * dx, z = origin.z + length * dz
+      const y = origin.y + length * dy
+      if (floor(x, z) >= y) break
+      const hit = shotTarget(x, y, z, 0.05)
+      if (hit?.type === 'F') {
+        p.draw.flyer = hit
+        if (!locks.has(p)) addTargetIcon(p)
+      }
+      if (hit) break
+    }
+    guide.set(origin, p.angle, length, stage === 'perfect' ? 1 : 0, pitch)
+    p.label.dataset.draw = stage
+    p.label.style.setProperty('--draw', (100 * elapsed / classes[p.kind].meterTime) + '%')
+  }
+
+  function endRapid(p) {
+    if (!p.rapid && !locks.has(p)) return
+    removeTargetIcon(p)
+    p.rapid = 0
+    p.buffer = 0
+  }
+
+  function nearestTarget(p, range) {
+    let nearest = range + 0.45, chosen = null
+    for (const target of guards) {
+      if (!target.hp) continue
+      const d = hypot(target.x - p.x, target.z - p.z)
+      if (d > nearest) continue
+      nearest = d
+      chosen = target
+    }
+    return chosen
+  }
+
+  function faceTarget(p, target) {
+    if (target) p.angle = Math.atan2(target.x - p.x, target.z - p.z)
+  }
+
+  function barHeight(t) {
+    return t.altitude + (t.enemy ? t.bodyOffset + t.hitHeight + 0.25 : 2.6)
+  }
+  const destination = new T.Vector3()
+  function drawLocks(dt, cam) {
+    for (const [p, lock] of locks) {
+      const range = p.cast?.area.range ?? classes[p.kind].range
+      const target = p.draw ? p.draw.flyer
+        : p.cast?.heading != null ? null : nearestTarget(p, range)
+      const { position, icon } = lock
+      if (!target) {
+        icon.hidden = true
+        continue
+      }
+      if (p.draw) {
+        destination.set(target.x, barHeight(target) + 0.55, target.z)
+      } else {
+        target.center.getWorldPosition(destination)
+      }
+      // Ease only the switch offset so a moving target stays centered.
+      if (icon.hidden || p.draw) lock.offset.set(0, 0, 0)
+      else if (lock.target !== target) lock.offset.subVectors(position, destination)
+      lock.target = target
+      lock.offset.multiplyScalar(Math.exp(-22 * dt))
+      position.copy(destination).add(lock.offset)
+      icon.hidden = false
+      project(icon, position.x, position.y, position.z, cam)
+    }
+  }
+
+  function aimHeight(target) {
+    return target.altitude + (target.enemy ? target.bodyOffset + target.hitHeight * 0.5 : 1.12)
+  }
+
+  function launch(p, critical = false, fan = null) {
+    const kit = classes[p.kind]
+    if (kit.drawTime) p.aimHold = kit.aimHoldTime
+    const range = fan?.range ?? kit.range
+    const target = p.rapid && p.cast?.heading == null ? nearestTarget(p, range) : null
+    faceTarget(p, target)
+    const amount = p.rapid ? kit.casts.ultimate.damage
+      : critical ? kit.criticalDamage : fan?.damage ?? kit.damage
+    for (const offset of fan?.angles ?? [0]) {
+      const angle = (target ? p.angle : fan?.angle ?? p.angle) + offset
+      const fx = effects.projectile(kit.projectile, kit.projectileRadius, critical)
+      shotOrigin(p, fx.root.position, angle)
+      // Aim in 3D so shots rise toward Swoops and still use normal collision.
+      const distance = target ? hypot(target.x - p.x, target.z - p.z) : 0
+      const pitch = target
+        ? Math.atan2(aimHeight(target) - fx.root.position.y, max(0.01, distance - 0.45))
+        : kit.drawTime && !fan && !p.rapid
+          ? quickShotPitch(fx.root.position, angle, range)
+          : 0
+      const direction = new T.Vector3(sin(angle) * cos(pitch), sin(pitch), cos(angle) * cos(pitch))
+      fx.root.rotation.set(-pitch, angle, 0, 'YXZ')
+      if (critical) {
+        effects.perfectRelease(fx.root.position, angle)
+        tone(1568, 0.22, 0.055, 2093)
+      }
+      shots.push({
+        fx, kit, direction, critical, amount,
+        tracked: target && !offset ? target : null,
+        left: target ? hypot(range, aimHeight(target) - fx.root.position.y) : range,
+      })
+    }
+    tone(kit.projectile === 'firebolt' ? 370 : 960, 0.16, 0.06, 135)
+  }
+  const forward = new T.Vector3(0, 0, 1)
+  function updateShots(dt) {
+    for (let i = shots.length - 1; i >= 0; i--) {
+      const { fx, kit, direction, tracked, critical, amount } = shots[i]
+      const step = min(kit.speed * dt, shots[i].left)
+      shots[i].left -= step
+      const point = fx.root.position
+      if (tracked?.hp) {
+        direction.set(tracked.x, aimHeight(tracked), tracked.z).sub(point).normalize()
+        fx.root.quaternion.setFromUnitVectors(forward, direction)
+      }
+      point.addScaledVector(direction, step)
+      const { x, y, z } = point
+      const size = kit.projectileRadius ?? 0.05
+      const reach = kit.projectileRadius ? 0.4 + size : arrowReach
+      const victim = shotTarget(x, y, z, size, reach)
+      const wall = floor(x, z) >= y
+      if (!victim && !wall && shots[i].left > 0) continue
+      if (victim || wall) {
+        const radius = kit.projectile === 'firebolt' ? 1.55 : 0
+        effects.impact(kit.projectile, {
+          x,
+          y,
+          z,
+          radius: radius || 0.4,
+          angle: fx.root.rotation.y,
+        })
+        for (const g of guards) {
+          const splash = radius && hypot(g.x - x, g.z - z) < radius &&
+            overlapsHeight(g, y - 0.85, y + 0.85)
+          if (g === victim) damage(g, amount, { critical })
+          else if (splash) damage(g, kit.splashDamage)
+        }
+        tone(170, 0.15, 0.09, 55)
+      }
+      if (!victim && !wall && fx.fizzle) fx.fizzle()
+      else fx.dispose()
+      shots.splice(i, 1)
+    }
+  }
+
+  function step(dt) {
+    updateShots(dt)
+    for (const t of guards) {
+      t.hit = max(0, t.hit - dt)
+      t.freeze = max(0, t.freeze - dt)
+      if (t.rise || t.altitude) {
+        t.rise -= 25 * dt
+        t.altitude = max(0, t.altitude + t.rise * dt)
+        if (!t.altitude) t.rise = 0
+      }
+      if (t.respawn) {
+        t.respawn = max(0, t.respawn - dt)
+        if (!t.respawn) {
+          t.hp = t.maxHp
+          t.freeze = 0
+          burst(t.x, 1, t.z, 0xafff85)
+        }
+      }
+      t.g.visible = !!(t.hp || t.altitude || t.hit)
+      t.g.position.y = 0.2 + t.altitude
+      t.g.rotation.x = t.altitude
+        ? -min(0.86, t.altitude * 0.55)
+        : -sin(t.hit * 25) * t.hit * 1.6
+      t.ice.visible = t.freeze > 0
+    }
+  }
+
+  const point = new T.Vector3()
+  function project(el, x, y, z, camera, offset = 0) {
+    point.set(x, y, z).project(camera)
+    el.style.left = ((1 + point.x) * innerWidth) / 2 + offset + 'px'
+    el.style.top = ((1 - point.y) * innerHeight) / 2 + 'px'
+  }
+  function draw(dt, cam) {
+    effects.update(dt)
+    drawLocks(dt, cam)
+    for (const t of guards) {
+      t.bar.hidden = t.hp <= 0
+      if (!t.hp) continue
+      if (t.enemy && t.hp === t.maxHp) {
+        t.bar.hidden = true
+        continue
+      }
+      project(t.bar, t.x, barHeight(t), t.z, cam)
+      t.bar.firstChild.style.width = (100 * t.hp) / t.maxHp + '%'
+      t.bar.classList.toggle('frozen', t.freeze > 0)
+    }
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const l = labels[i]
+      l.age += dt
+      if (l.age > 0.87) {
+        l.label.remove()
+        labels.splice(i, 1)
+        continue
+      }
+      project(
+        l.label,
+        l.x,
+        l.y + 0.3 + 1.32 * Math.sqrt(l.age),
+        l.z,
+        cam,
+        l.side * (25 + l.age * 36),
+      )
+      l.label.style.opacity = min(1, (0.87 - l.age) * 3.9)
+      const kick = Math.exp(-l.age * 10)
+      const scale = 1 + (l.critical ? 0.85 : 0.42) * kick
+      const tilt = l.critical ? -9 + 18 * kick : 0
+      l.label.style.transform =
+        `translate(-50%, -50%) rotate(${tilt}deg) scale(${scale})`
+    }
+  }
+  return {
+    prepare,
+    step,
+    draw,
+    startCast,
+    advanceCast,
+    damage,
+    hurt,
+    updateHero,
+    drawBow,
+    aimBow,
+    cancelDraw,
+    launch,
+    endCast,
+    endRapid,
+  }
+}

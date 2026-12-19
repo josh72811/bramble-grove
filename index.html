@@ -30,35 +30,44 @@
         align-items: center;
         justify-content: center;
       }
-      header,
       footer,
-      aside {
+      #top {
         position: fixed;
         z-index: 2;
       }
+      #top {
+        inset: 18px 22px auto;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        pointer-events: none;
+      }
+      #top button {
+        pointer-events: auto;
+      }
       header {
-        top: 26px;
-        left: 30px;
-        gap: 12px;
+        gap: 8px;
+        white-space: nowrap;
         text-shadow: 0 2px 4px #102c22ab;
         filter: drop-shadow(0 2px 6px #102c225c);
       }
+      header svg {
+        width: 43px;
+      }
       h1 {
-        font: bold 34px Georgia;
+        font: bold 30px Georgia;
         margin: 0;
         letter-spacing: -1px;
       }
       small {
         display: block;
         color: #ffea93;
-        font: 900 12px Arial;
-        letter-spacing: 3px;
+        font: 900 11px Arial;
+        letter-spacing: 2.5px;
         margin: 0 0 3px 2px;
       }
       aside {
-        top: 26px;
-        right: 28px;
-        gap: 12px;
+        gap: 8px;
       }
       .pill,
       button,
@@ -85,6 +94,10 @@
       button:hover {
         background: #38604a;
       }
+      button:focus-visible {
+        outline: 2px solid #fff6ae;
+        outline-offset: 2px;
+      }
       aside .pill {
         font-size: 21px;
       }
@@ -93,16 +106,16 @@
         font-size: 17px;
       }
       footer {
-        bottom: 24px;
+        bottom: 18px;
         left: 50%;
         transform: translateX(-50%);
         white-space: nowrap;
       }
       footer.pill {
-        gap: 11px;
-        height: 57px;
-        padding: 0 25px;
-        font-size: 16px;
+        gap: 8px;
+        height: 52px;
+        padding: 0 21px;
+        font-size: 15px;
       }
       i,
       b {
@@ -115,7 +128,7 @@
         box-shadow:
           inset 0 -3px #0003,
           inset 0 2px #fff5;
-        margin-left: 14px;
+        margin-left: 10px;
       }
       i:first-child {
         margin-left: 0;
@@ -125,6 +138,14 @@
       i:nth-child(3) {
         background: #8ae653;
         color: #194721;
+      }
+      i:nth-child(4) {
+        background: #ff6756;
+        color: #531909;
+      }
+      i:nth-child(5) {
+        background: #ffda47;
+        color: #563802;
       }
       b {
         background: transparent;
@@ -142,19 +163,342 @@
         background: #fff5;
         margin: 0 9px;
       }
+      .key {
+        min-width: 29px;
+        border: 1.5px solid currentColor;
+        border-radius: 7px;
+        font: 900 12px Arial;
+        text-align: center;
+        padding: 3px 4px;
+        color: #ffeaad;
+        white-space: nowrap;
+      }
+      footer .key {
+        margin-left: 8px;
+      }
+      .view-button {
+        display: flex;
+        align-items: center;
+        padding: 0;
+        gap: 7px;
+        width: auto;
+        height: 30px;
+        font-size: inherit;
+        border: 0;
+        box-shadow: none;
+        background: transparent;
+      }
+      .view-button:hover {
+        color: #ffdc66;
+        background: none;
+      }
+      #party {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+        justify-content: center;
+        gap: 8px;
+      }
+      .hero {
+        flex: 0 1 334px;
+        display: flex;
+        container-type: inline-size;
+        gap: 6px;
+        min-width: 0;
+        height: 66px;
+        padding: 7px 8px;
+        border-radius: 18px;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      .class-icon {
+        display: block;
+        aspect-ratio: 1;
+        width: 100%;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 28% 20%,
+          var(--accent),
+          var(--dark) 84%
+        );
+        outline: 1px solid #fff1aeae;
+        box-shadow:
+          inset 0 0 0 3px #0f251f50,
+          0 2px 4px #0004;
+      }
+      .class-icon svg {
+        width: 100%;
+        height: 100%;
+        filter: drop-shadow(0 2px 1px #1629267a);
+      }
+      .hero .class-icon {
+        flex: 0 0 42px;
+        width: 42px;
+      }
+      .info {
+        flex: 1;
+        min-width: 0;
+      }
+      .identity {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 5px;
+        gap: 3px;
+        font-size: 15px;
+        line-height: 18px;
+      }
+      .number {
+        background: var(--player);
+        color: white;
+        border-radius: 5px;
+        font-size: 12px;
+        padding: 0 5px;
+        text-shadow: 0 1px 2px #0009;
+        box-shadow: inset 0 -6px 8px #0003;
+      }
+      .info:has(.resource) .identity { margin-bottom: 2px }
+      .resource {
+        display: flex;
+        gap: 3px;
+        margin-top: 3px;
+        height: 10px;
+        font: bold 10px/10px Arial;
+        color: white;
+        text-shadow: 0 1px 2px #102848;
+        justify-content: center;
+      }
+      .resource.wizard, .resource i {
+        flex: 1;
+        border-radius: 4px;
+        background: #191e22;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        outline: 1px solid #ffefbf54;
+      }
+      .resource.wizard::before, .resource i::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        transform-origin: left;
+        transform: scaleX(var(--amount));
+        background: linear-gradient(#45caff, #2167c9);
+      }
+      .resource i::before { background: #63895b }
+      .resource i.full::before { background: linear-gradient(#d6fa71, #65bd40) }
+      .health {
+        position: relative;
+        display: block;
+        border-radius: 6px;
+        background: #271e1d;
+        overflow: hidden;
+        outline: 1px solid #ffefbf64;
+        font: 800 12px/17px Arial;
+        color: white;
+        text-shadow:
+          0 1px 2px #461704,
+          0 0 3px #661d16;
+        isolation: isolate;
+      }
+      .health::before,
+      .skill-timer::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        transform-origin: left;
+        transform: scaleX(var(--amount, 1));
+        background: linear-gradient(#ff8461 0%, #f05245 35%, #c93536 85%);
+        transition: transform 0.13s;
+      }
+      .skill-timer {
+        display: grid;
+        flex: 0 0 42px;
+        position: relative;
+        isolation: isolate;
+        align-content: center;
+        background: #0f211d;
+        border-radius: 10px;
+        height: 44px;
+        gap: 3px;
+        overflow: hidden;
+        color: #ffeb99;
+        font: 800 12px Arial;
+        border: 1px solid #efd77f66;
+      }
+      .skill-timer:last-child {
+        flex-basis: 55px;
+      }
+      .skill-timer::before {
+        background: linear-gradient(#b8995266, #b8995229);
+        transform-origin: bottom;
+        transform: scaleY(var(--amount, 1));
+      }
+      .skill-timer[data-cast]::before {
+        background: #279495;
+      }
+      .skill-timer[data-cast] {
+        color: #97fff0;
+      }
+      .skill-timer[data-wait] {
+        color: #c6cfbb;
+        border-color: #8a9c8985;
+      }
+      .skill-timer strong {
+        font-weight: 900;
+        font-size: 11px;
+      }
+      .skill-timer span {
+        font-size: 11px;
+        color: #fffdf1;
+      }
+      @media (max-width: 1450px) {
+        #top[data-count='4'] header {
+          display: none;
+        }
+      }
+      @media (max-width: 1210px) {
+        #top[data-count='3'] header {
+          display: none;
+        }
+      }
+      @media (max-width: 980px) {
+        #top[data-count='2'] header {
+          display: none;
+        }
+        #top {
+          inset: 12px 12px auto;
+          gap: 8px;
+        }
+        footer.pill {
+          gap: 6px;
+          font-size: 13px;
+          padding: 0 13px;
+        }
+        footer i {
+          margin-left: 5px;
+          width: 25px;
+          height: 25px;
+          font-size: 15px;
+        }
+        footer em {
+          margin: 0 3px;
+        }
+        footer .key {
+          margin-left: 4px;
+        }
+        aside .pill {
+          height: 43px;
+          padding: 0 12px;
+          gap: 5px;
+          font-size: 18px;
+        }
+        aside button {
+          width: 43px;
+          height: 43px;
+        }
+      }
+      @container (max-width: 278px) {
+        .hero .class-icon {
+          display: none;
+        }
+      }
+      @container (max-width: 225px) {
+        .hero .identity {
+          font-size: 12px;
+        }
+        .hero .number {
+          font-size: 10px;
+          padding: 0 3px;
+        }
+        .hero .skill-timer {
+          flex-basis: 34px;
+        }
+        .hero .skill-timer:last-child {
+          flex-basis: 44px;
+        }
+        .hero .skill-timer strong {
+          font-size: 10px;
+        }
+        .hero .skill-timer span {
+          font-size: 10px;
+        }
+      }
+      @media (max-width: 1040px) {
+        #top[data-count='4'] #party {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #top[data-count='4'] .hero {
+          height: 54px;
+          padding: 3px 7px;
+        }
+        #top[data-count='4'] {
+          align-items: flex-start;
+        }
+      }
+      @media (max-width: 810px) {
+        #top header {
+          display: none;
+        }
+        footer.pill {
+          transform: translateX(-50%) scale(0.85);
+        }
+      }
       .marker {
         position: fixed;
         pointer-events: none;
         transform: translate(-50%, -100%);
         color: white;
         font: 1000 15px Arial;
+        white-space: nowrap;
         text-shadow: 0 2px 3px #19271bb0;
         -webkit-text-stroke: 3px #19362d;
         paint-order: stroke;
       }
+      .marker[data-rapid]::before {
+        content: 'RAPID FIRE';
+        position: absolute;
+        left: 50%;
+        bottom: 100%;
+        transform: translateX(-50%);
+        border-radius: 8px;
+        padding: 2px 7px;
+        color: #adffcf;
+        background: #103f36eb;
+        font: 900 10px Arial;
+        -webkit-text-stroke: 0;
+      }
+      .marker[data-draw]::before {
+        content: '';
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 84px;
+        height: 9px;
+        border: 2px solid #16362b;
+        border-radius: 6px;
+        background:
+          linear-gradient(to right, transparent calc(var(--draw) - 2px),
+            white calc(var(--draw) - 2px) calc(var(--draw) + 2px),
+            transparent calc(var(--draw) + 2px)),
+          linear-gradient(to right, transparent var(--perfect-start),
+            #ffb820 var(--perfect-start) var(--perfect-end), transparent var(--perfect-end)),
+          linear-gradient(to right, #ffffff40 var(--draw), transparent var(--draw)),
+          linear-gradient(to right, #21352e var(--minimum), #208673 var(--minimum));
+        box-shadow: 0 1px 3px #10291e70;
+      }
+      .marker[data-draw="perfect"]::before {
+        border-color: #fff6a3;
+        box-shadow: 0 0 9px 2px #ffbc1a;
+      }
       .marker:after {
         content: '';
         display: block;
+        width: 0;
         margin: 3px auto;
         border: 7px solid transparent;
         border-top: 8px solid var(--c);
@@ -162,10 +506,35 @@
       }
       dialog {
         color: inherit;
-        padding: 30px 42px;
+        padding: 20px 28px;
+        max-height: 94vh;
         border-radius: 26px;
         line-height: 1.6;
         font-size: 16px;
+      }
+      dialog p {
+        margin: 9px 0;
+      }
+      fieldset {
+        border: 1px solid #fff4;
+        border-radius: 12px;
+        padding: 8px 14px;
+      }
+      fieldset label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      fieldset input {
+        accent-color: #56e7e9;
+      }
+      fieldset input[type='range'] {
+        flex: 1;
+      }
+      fieldset output {
+        width: 5em;
+        text-align: right;
+        color: #8fffff;
       }
       dialog::backdrop {
         background: #0d292968;
@@ -183,59 +552,300 @@
       #status {
         color: #ffe086;
       }
+      .stick-help { font-size: 13px; color: #ffdf95; margin-top: 8px; }
+      .controls {
+        font-size: 14px;
+        border-collapse: collapse;
+        width: 100%;
+        margin: 9px 0 12px;
+      }
+      .controls td,
+      .controls th {
+        border-bottom: 1px solid #fff2;
+        text-align: left;
+        padding: 3px 8px;
+      }
+      .controls th {
+        color: #ffe39a;
+      }
+      #pause-menu {
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      #pause-menu div:last-child {
+        display: flex;
+        gap: 10px;
+      }
+      #pause-menu button {
+        height: 42px;
+      }
+      #classes {
+        text-align: center;
+        width: min(890px, 94vw);
+        background: linear-gradient(160deg, #204c40, #112e2b);
+        padding: 26px;
+      }
+      #classes h2 {
+        margin: 0 36px 18px;
+      }
+      #classes button {
+        margin: 0;
+      }
+      #class-cancel {
+        position: absolute;
+        top: 16px;
+        right: 16px;
+        width: 35px;
+        height: 35px;
+        padding: 0;
+        font-size: 22px;
+      }
+      #choices {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+      #choices button {
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 6px;
+        height: auto;
+        padding: 18px 14px;
+        border-radius: 17px;
+        background: linear-gradient(to bottom, var(--dark), #102b29 62%);
+        color: #fff9db;
+      }
+      #choices button:hover {
+        border-color: #fff9dbab;
+      }
+      #choices button[aria-pressed='true'] {
+        border-color: #ffe286;
+        box-shadow:
+          0 0 0 3px #ffe28638,
+          inset 0 0 25px #ffe38922;
+      }
+      #choices .class-icon {
+        width: 78px;
+        margin-bottom: 3px;
+      }
+      #choices .name {
+        font: bold 25px Georgia;
+      }
+      #choices .role {
+        color: #ffdf95;
+        font: bold 13px Arial;
+        margin-bottom: 5px;
+      }
+      #choices .move {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding-top: 7px;
+        border-top: 1px solid #fff2;
+        font-size: 14px;
+        text-align: left;
+      }
+      #choices .key {
+        min-width: 49px;
+      }
+      #choices .description {
+        font: normal 13px/1.3 Arial;
+        color: #f0f5e2;
+        width: 100%;
+        text-align: left;
+        min-height: 2.6em;
+      }
+      #class-tip {
+        margin: 17px 0 0;
+        font-size: 14px;
+        color: #fde8a5;
+      }
+      @media (max-height: 620px), (max-width: 800px) {
+        #classes {
+          padding: 14px;
+        }
+        #classes h2 {
+          margin-bottom: 10px;
+          font-size: 26px;
+        }
+        #choices {
+          gap: 9px;
+        }
+        #choices button {
+          padding: 10px;
+          gap: 4px;
+        }
+        #choices .class-icon {
+          width: 48px;
+        }
+        #choices .name {
+          font-size: 21px;
+        }
+        #choices .move {
+          font-size: 13px;
+        }
+        #choices .description {
+          font-size: 12px;
+        }
+      }
     </style>
+    <link rel="stylesheet" href="./combat.css" />
   </head>
   <body>
-    <header>
-      <svg width="51" height="60" viewBox="0 0 52 60" fill="#ffe189">
-        <path
-          d="M25 58Q13 26 50 3Q56 36 31 43L41 18Q28 36 25 58M19 45Q1 40 1 15Q20 20 20 35L9 25Z"
-        />
-        <path
-          d="M15 0Q15 9 24 10Q15 11 15 20Q14 11 6 10Q14 9 15 0"
-          fill="white"
-        />
-      </svg>
-      <div>
-        <small>TRAINING GROUNDS</small>
-        <h1>Bramble Grove</h1>
-      </div>
-    </header>
-    <aside>
-      <div class="pill">
-        <svg width="27" height="34" viewBox="0 0 28 36">
+    <div id="top">
+      <header>
+        <svg width="51" height="60" viewBox="0 0 52 60" fill="#ffe189">
           <path
-            d="M14 1 27 16 14 35 1 16Z"
-            fill="#ffa710"
-            stroke="#fff5a1"
-            stroke-width="2"
+            d="M25 58Q13 26 50 3Q56 36 31 43L41 18Q28 36 25 58M19 45Q1 40 1 15Q20 20 20 35L9 25Z"
           />
-          <path fill="#fff790" d="M14 2 2 16H26Z" />
-          <path fill="#ffda24" d="M14 2 8 16 14 34 20 16Z" />
-          <path fill="white" d="M14 2 8 16H3Z" /></svg
-        ><strong id="score">0</strong><span>/ 8</span>
-      </div>
-      <button id="pause" aria-label="Pause and controls">❚❚</button>
-    </aside>
+          <path
+            d="M15 0Q15 9 24 10Q15 11 15 20Q14 11 6 10Q14 9 15 0"
+            fill="white"
+          />
+        </svg>
+        <div>
+          <small>TRAINING GROUNDS</small>
+          <h1>Bramble Grove</h1>
+        </div>
+      </header>
+      <div id="party" aria-label="Party"></div>
+      <aside>
+        <div class="pill">
+          <svg width="27" height="34" viewBox="0 0 28 36">
+            <path
+              d="M14 1 27 16 14 35 1 16Z"
+              fill="#ffa710"
+              stroke="#fff5a1"
+              stroke-width="2"
+            />
+            <path fill="#fff790" d="M14 2 2 16H26Z" />
+            <path fill="#ffda24" d="M14 2 8 16 14 34 20 16Z" />
+            <path fill="white" d="M14 2 8 16H3Z" /></svg
+          ><strong id="score">0</strong><span>/ 8</span>
+        </div>
+        <button id="pause" aria-label="Pause and controls">❚❚</button>
+      </aside>
+    </div>
     <footer class="pill">
-      <i>LS</i>Move<i>X</i>Attack<i>A</i>Jump<em></em><b>☰</b
-      ><span id="join">Join</span>
+      <i>LS</i>Move<i>RS</i>Bow<i>X</i>Attack<i>A</i>Jump<i>B</i>Defense<i>Y</i>Skill
+      <span class="key">LB + RB</span>Ultimate<em></em>
+      <button id="pick" class="view-button" title="Choose class (View or C)">
+        <svg
+          width="25"
+          height="21"
+          viewBox="0 0 25 21"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <rect x="2" y="2" width="15" height="12" rx="2" />
+          <rect x="8" y="7" width="15" height="12" rx="2" fill="#17352e" />
+        </svg>
+        Class</button
+      ><b>☰</b><span id="join">Join</span>
     </footer>
-    <dialog>
+    <dialog id="pause-menu">
       <h2>Game paused</h2>
-      <p>Collect all eight crystals and practice on the straw guards.</p>
+      <a id="switch-map" style="color:#ffe39a"></a> &middot;
+      <a id="keyboard-test" href="?keyboard-test" style="color:#ffe39a">Restart with P1 controller + P2 &amp; P3 keyboard</a>
       <p>
-        Xbox &nbsp; · &nbsp; Left stick to move, X to swing, A to jump<br />Keyboard
-        &nbsp; · &nbsp; WASD or arrows, X to swing, Space to jump<br />Hold jump
-        for height. Tap attack in rhythm for a combo.
+        Collect the eight crystals and test your attacks on the straw guards.
       </p>
+      <table class="controls">
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Xbox</th>
+            <th>Keyboard</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Move / Aim</td>
+            <td>LS / RS (bow)</td>
+            <td>WASD or arrows</td>
+          </tr>
+          <tr>
+            <td>Attack / Jump</td>
+            <td>X / A</td>
+            <td>X / Space</td>
+          </tr>
+          <tr>
+            <td>Defense</td>
+            <td>B</td>
+            <td>B</td>
+          </tr>
+          <tr>
+            <td>Class skill</td>
+            <td>Y</td>
+            <td>Y</td>
+          </tr>
+          <tr>
+            <td>Ultimate</td>
+            <td>LB + RB together</td>
+            <td>Q</td>
+          </tr>
+          <tr>
+            <td>Choose class</td>
+            <td>View</td>
+            <td>C</td>
+          </tr>
+          <tr>
+            <td>Pause</td>
+            <td>P1 Menu</td>
+            <td>Esc</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="stick-help">Archer: aim with RS. Release RS or hold and release RT to shoot. Steer Arrow Fan with RS. Wizard: aim with LS and fire with X.</div>
       <p>
-        Press Menu on another gamepad to join (up to four).<br />Esc or player
-        one's Menu toggles pause.
+        Swordsman: hold skill for Titan Smash or hold ultimate for a moving spin.<br />
+        Hold B to shield or tap to roll or blink. A red line warns you before each shot.<br />
+        Press Menu on another controller to join, up to four players.
       </p>
+      <fieldset>
+        <legend>Swordsman block settings</legend>
+        <label
+          >Radius
+          <input
+            id="radius"
+            type="range"
+            min="0.6"
+            max="2"
+            step="0.1"
+            value="1.2" /><output for="radius" id="radiusValue"></output
+        ></label>
+        <label
+          >Arc
+          <input
+            id="arc"
+            type="range"
+            min="30"
+            max="180"
+            step="5"
+            value="90" /><output for="arc" id="arcValue"></output
+        ></label>
+        <label
+          ><input type="checkbox" checked id="showBlock" />Show block area while
+          guarding</label
+        >
+      </fieldset>
       <div id="status"></div>
-      <button id="resume">Resume</button
-      ><button id="reset">Restart practice</button>
+      <div>
+        <button id="resume">Resume</button
+        ><button id="reset">Restart practice</button>
+      </div>
+    </dialog>
+    <dialog id="classes" aria-labelledby="class-heading">
+      <small id="choosing"></small>
+      <h2 id="class-heading">Choose your class</h2>
+      <button id="class-cancel" aria-label="Close class picker">×</button>
+      <div id="choices"></div>
+      <p id="class-tip">
+        ← → Browse &nbsp; · &nbsp; A or Enter to choose &nbsp; · &nbsp; B or Esc
+        to cancel
+      </p>
     </dialog>
     <script type="importmap">
       { "imports": { "three": "./node_modules/three/build/three.module.js" } }
