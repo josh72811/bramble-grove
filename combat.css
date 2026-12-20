@@ -49,6 +49,13 @@
 .enemy-health.frozen span {
   background: #41b9fa;
 }
+.hero[data-hurt] {
+  outline: 3px solid #ff5144;
+  box-shadow: 0 0 14px #ff302ac9, inset 0 0 18px #ff3824b8;
+}
+.hero[data-hurt] .health::before {
+  background: #ffad9e;
+}
 .damage-number {
   position: absolute;
   font: 1000 25px/1 Arial;

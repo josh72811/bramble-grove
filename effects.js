@@ -208,8 +208,54 @@ function sparkTexture() {
   return texture
 }
 
+function starTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 96
+  const ctx = canvas.getContext('2d')
+  ctx.translate(48, 48)
+  for (let i = 0; i < 10; i++) {
+    const radius = i % 2 ? 21 : 43
+    ctx.lineTo(sin(i * PI / 5) * radius, -cos(i * PI / 5) * radius)
+  }
+  ctx.closePath()
+  ctx.lineJoin = 'round'
+  ctx.strokeStyle = '#8a430b'
+  ctx.lineWidth = 9
+  ctx.stroke()
+  const gold = ctx.createLinearGradient(0, -34, 0, 32)
+  gold.addColorStop(0, '#fffde2')
+  gold.addColorStop(0.45, '#ffed48')
+  gold.addColorStop(1, '#ff9d09')
+  ctx.fillStyle = gold
+  ctx.fill()
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  return texture
+}
+
 export function createEffects(scene) {
   const sparkMap = sparkTexture()
+  const starMaterial = new T.SpriteMaterial({ map: starTexture(), depthWrite: false })
+  const streak = new T.RingGeometry(0.64, 0.68, 24, 1, 0.25, 1.23).rotateX(-PI / 2)
+  const streakMaterial = new T.MeshBasicMaterial({
+    color: 0xffdf51, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide,
+  })
+
+  function stunStars(parent) {
+    const orbit = new T.Group()
+    orbit.name = 'Stun stars'
+    for (let i = 0; i < 3; i++) {
+      const angle = i * 2 * PI / 3
+      const star = new T.Sprite(starMaterial)
+      star.position.set(0.66 * cos(angle), 0, -0.66 * sin(angle))
+      star.scale.setScalar(0.52)
+      const trail = new T.Mesh(streak, streakMaterial)
+      trail.rotation.y = angle
+      orbit.add(star, trail)
+    }
+    parent.add(orbit)
+    return orbit
+  }
   const plane = new T.PlaneGeometry(1, 1)
   const arrow = makeArrow()
   const crystal = new T.OctahedronGeometry(1)
@@ -462,6 +508,18 @@ export function createEffects(scene) {
     }
   }
 
+  function meteor(area) {
+    const instance = effect(area)
+    instance.root.name = 'Falling meteor'
+    const sky = fallingStar(instance.root, area.radius)
+    const outline = glow(instance.root, spinRing, 0xffdb73, 0.95)
+    outline.rotation.x = PI / 2
+    outline.position.y = 0.09
+    outline.scale.setScalar(area.radius)
+    instance.set = t => sky(0.48 + 0.52 * t)
+    return instance
+  }
+
   function telegraph(kind, area) {
     const instance = effect(area)
     const { root } = instance
@@ -522,12 +580,7 @@ export function createEffects(scene) {
       return instance
     }
     const mark = floorMark(kind, area, false, root, plane)
-    const sky = kind === 'meteor' ? fallingStar(root, area.radius) : null
-    instance.set = (progress) => {
-      const t = clamp(progress, 0, 1)
-      mark(t)
-      sky?.(t)
-    }
+    instance.set = mark
     instance.set(0)
     return instance
   }
@@ -610,6 +663,8 @@ export function createEffects(scene) {
     arrowGuide,
     perfectRelease,
     goldSparks,
+    stunStars,
+    meteor,
     telegraph,
     projectile,
     impact,

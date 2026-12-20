@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { createSwordsman } from './swordsman.js'
-import { contact, primaryRelease } from './classes.js'
+import { classes, contact, primaryRelease } from './classes.js'
 
 const { PI, sin } = Math
 const { smoothstep: smooth, lerp: mix } = T.MathUtils
@@ -21,7 +21,7 @@ export function createHero(root, color, kind = 'swordsman') {
 // Charge and release use the same time markers as the simulation.
 function action({ player, swing, progress }) {
   const cast = player.cast
-  const release = cast ? contact : primaryRelease
+  const release = cast ? contact : (classes[player.kind]?.release ?? primaryRelease)
   const t = player.draw ? release * player.draw.progress : cast?.progress ?? progress
   const active = !!cast || swing || !!player.draw
   const weight = active

@@ -150,65 +150,33 @@ try {
       for (let i = 0; i < n; i++) move(p, g, 1 / 120)
     }
     const { shot, arrow, aimLine, updateArchery } = window.sim
-    const age = p.root.getObjectByName('Buckler').userData.impactAge
-    const practice = (input, degrees = 0) => {
-      const before = p.hp
-      p.reaction = 0
-      p.blocking = false
-      shot.delay = 1
-      shot.remaining = 0
-      const aim =
-        Math.atan2(guards[0].x - p.x, guards[0].z - p.z) +
-        (degrees * Math.PI) / 180
-      p.angle = aim
-      g.buttons[1].pressed = input === 'pad'
-      if (input === 'keyboard') keys.add('KeyB')
-      let aimed = false,
-        fired = false
-      for (let i = 0; i < 240; i++) {
-        tick(1)
-        if (p.angle !== aim) throw new Error('Guard changed facing')
-        updateArchery(1 / 120)
-        aimed ||= aimLine.visible
-        fired ||= arrow.visible
-        if (p.reaction > 0) break
-      }
-      tick(22)
-      const result =
-        aimed && fired && p.reaction > 0
-          ? p.blocked
-            ? 'block'
-            : 'hit'
-          : 'miss'
-      if (age.value < 0.54 !== (result === 'block'))
-        throw new Error('Unexpected shield ripple')
-      if (before - p.hp !== (result === 'block' ? 0 : 1))
-        throw Error('Incorrect arrow damage')
-      tick(46)
-      if (age.value < 0.54) throw new Error('Shield ripple did not fade')
-      keys.clear()
-      g.buttons[1].pressed = false
-      return result
+    const meter = document.querySelector('.resource.swordsman i')
+    if (!meter || meter.offsetHeight !== meter.parentElement.offsetHeight)
+      throw Error('Shield Dash meter exceeds the HUD')
+    const before = p.hp
+    shot.delay = 1
+    shot.remaining = 0
+    let aimed = false, fired = false
+    for (let i = 0; i < 240 && p.hp === before; i++) {
+      tick(1)
+      updateArchery(1 / 120)
+      aimed ||= aimLine.visible
+      fired ||= arrow.visible
     }
-    const archery = [
-      practice('none'),
-      practice('pad', 45),
-      practice('pad', 46),
-      practice('keyboard'),
-      practice('pad', 180),
-    ]
-    const setRange = (id, value) => {
-      const input = document.getElementById(id)
-      input.value = value
-      input.dispatchEvent(new Event('input'))
-    }
-    setRange('arc', 60)
-    setRange('radius', 1.7)
-    const narrow = practice('pad', 31)
-    const edge = practice('pad', 30)
-    const radius = Math.hypot(arrow.position.x - p.x, arrow.position.z - p.z)
-    setRange('arc', 90)
-    setRange('radius', 1.2)
+    if (!aimed || !fired || p.hp !== before - 1) throw Error('Practice arrow missed')
+
+    const start = { x: p.x, z: p.z, angle: p.angle }
+    Object.assign(p, { x: 1.3, z: 0.6, angle: Math.PI / 2 })
+    keys.add('KeyK')
+    tick(27)
+    const dummy = guards[0]
+    if (p.evade || Math.abs(p.x - 2.83) > 0.01 || dummy.stun < 0.79 ||
+        dummy.hp !== dummy.maxHp || p.energy >= 1) throw Error('Keyboard shield dash')
+    updateArchery(1 / 120)
+    if (aimLine.visible || shot.delay !== 1.35) throw Error('Stunned dummy aimed')
+    keys.clear()
+    tick(1)
+    Object.assign(p, start)
     const jump = (frames) => {
       g.buttons[0].pressed = true
       let high = 0
@@ -301,10 +269,6 @@ try {
     g.buttons[9].pressed = true
     pads()
     return {
-      archery,
-      narrow,
-      edge,
-      radius,
       short,
       full,
       drift,
@@ -327,13 +291,6 @@ try {
   console.log(result)
   assert.deepEqual(errors, [])
   assert.deepEqual(result.ids, [0, 1, 2, 3])
-  assert.deepEqual(result.archery, ['hit', 'block', 'hit', 'block', 'hit'])
-  assert(
-    result.narrow === 'hit' &&
-      result.edge === 'block' &&
-      result.radius <= 1.7 &&
-      result.radius > 1.64,
-  )
   assert.deepEqual(result.reach, [
     [true, false, false],
     [true, false, false],
@@ -601,6 +558,14 @@ try {
         step(4)
         pad.axes[2] = 0
         check(p.attack > 0 && p.angle === facing, 'Right stick redirected Firebolt')
+        pad.axes[1] = -1
+        step(6)
+        check(!p.struck && p.angle === Math.PI, 'Firebolt windup did not turn')
+        pad.axes[1] = 0
+        pad.axes[0] = 1
+        step(6)
+        check(p.struck && p.angle === Math.PI / 2, 'Firebolt release timing or aim')
+        pad.axes[0] = 0
       } else tap(2)
       step(95)
       const primary = guards[0].maxHp - guards[0].hp
@@ -620,8 +585,13 @@ try {
       }
       const aim = p.angle,
         origin = p.x
-      pad.axes[0] = -1
+      if (kind === 'wizard')
+        check(p.cast.area.x === p.x && p.cast.area.z === p.z, 'Nova origin')
+      pad.axes[0] = kind === 'wizard' ? 1 : -1
       step(50)
+      if (kind === 'wizard')
+        check(p.cast.area.x > origin + 3 && p.cast.marker.root.position.x === p.cast.area.x,
+          'Frost Nova steering')
       check(
         p.cast?.type === 'special' &&
           p.angle === aim &&
@@ -790,8 +760,32 @@ try {
         continue
       } else {
         tap(4, 5)
-        check(p.cast?.type === 'ultimate', kind + ' ultimate')
+        const cast = p.cast
+        check(cast?.remaining === 7 && cast.area.x === p.x && cast.area.z === p.z,
+          'Starfall origin or ammo')
         step(225)
+        check(cast.remaining === 7 && guards[0].hp === 3, 'Starfall fired without input')
+        pad.buttons[2].pressed = true
+        step(1)
+        const meteor = cast.falling[0].fx.root
+        pad.axes[1] = -1
+        step(38)
+        hud.update()
+        check(cast.remaining === 6 && meteor.position.z === p.z && cast.area.z < p.z - 2 &&
+          guards[0].hp === 3 && document.querySelector('.hero .skill-timer:last-child').textContent.includes('6/7'),
+          'Starfall tracking, delay or repeated input')
+        pad.buttons[2].pressed = false
+        pad.axes[1] = 0
+        pad.axes[0] = 1
+        step(63)
+        pad.axes[0] = 0
+        check(!meteor.parent && !guards[0].hp && guards[1].hp === 3, 'First meteor impact')
+        for (let i = 0; i < 6; i++) tap(2)
+        check(!cast.marker && !cast.remaining && cast.falling.length === 6, 'Seven meteor limit')
+        tap(2)
+        step(45)
+        check(!p.cast && p.attack <= 0 && !window.sim.scene.getObjectByName('Falling meteor'),
+          'Starfall recovery or extra shot')
       }
       const ultimate = guards[0].maxHp - guards[0].hp
       check(
@@ -880,7 +874,7 @@ try {
     pad.axes[2] = 0
     const beforeRoll = p.hp
     combat.hurt(p, 1)
-    check(p.evade && !p.blocking && p.hp === beforeRoll && p.energy === 2, 'Roll protection')
+    check(p.evade && p.hp === beforeRoll && p.energy === 2, 'Roll protection')
     step(40)
     check(p.evade, 'Roll ended before 0.35 seconds')
     step(1)
@@ -909,7 +903,7 @@ try {
     pad.axes[0] = -1
     tap(1)
     pad.axes[0] = 0
-    check(p.x < -2 && !p.blocking && Math.floor(p.energy) === 75, 'Directed blink')
+    check(p.x < -2 && Math.floor(p.energy) === 75, 'Directed blink')
     step(30)
     p.energy = 20
     tap(1)
@@ -937,17 +931,55 @@ try {
     check(!ally.draw && ally.attack > 0, 'P2 release')
     reset()
     setClass(p, 'archer')
-    window.sim.keys.add('KeyX')
+    window.sim.keys.add('KeyJ')
     step(36)
     check(p.draw?.stage === 'perfect', 'Keyboard draw')
-    window.sim.keys.delete('KeyX')
+    window.sim.keys.delete('KeyJ')
     step(1)
     check(!p.draw && p.attack > 0, 'Keyboard release')
     setClass(p, 'wizard')
-    window.sim.keys.add('KeyX')
+    window.sim.keys.add('KeyJ')
     step(1)
-    window.sim.keys.delete('KeyX')
+    window.sim.keys.delete('KeyJ')
     check(p.attack > 0, 'Keyboard Firebolt')
+    reset()
+    p.energy = 100
+    const sendKey = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }))
+    sendKey('keydown', 'Semicolon')
+    step(1)
+    sendKey('keyup', 'Semicolon')
+    sendKey('keydown', 'KeyA')
+    step(140)
+    sendKey('keyup', 'KeyA')
+    check(p.x === 1.3 && Math.abs(p.x - p.cast.area.x - 8) < 0.001,
+      'Keyboard Starfall range or player movement')
+    sendKey('keydown', 'KeyJ')
+    step(2)
+    sendKey('keyup', 'KeyJ')
+    check(p.cast.remaining === 6, 'Keyboard meteor')
+    sendKey('keydown', 'KeyK')
+    step(1)
+    sendKey('keyup', 'KeyK')
+    check(!p.cast.marker && p.cast.falling.length === 1, 'Cancel discarded a falling meteor')
+    step(45)
+    check(!p.cast && !p.evade && p.ultimateCD > 0, 'Starfall cancellation triggered Blink')
+    reset()
+    p.energy = 100
+    tap(4, 5)
+    tap(2)
+    const pending = p.cast.falling[0].fx.root
+    const circle = p.cast.marker.root
+    setClass(p, 'swordsman')
+    check(!pending.parent && !circle.parent, 'Starfall survived class switch')
+    for (const [code, type] of [['KeyL', 'special'], ['Semicolon', 'ultimate']]) {
+      reset()
+      window.dispatchEvent(new KeyboardEvent('keydown', { code }))
+      step(1)
+      check(p.cast?.type === type && p.cast.charging, 'Keyboard ' + type)
+      window.dispatchEvent(new KeyboardEvent('keyup', { code }))
+      step(1)
+      check(!p.cast, 'Keyboard release ' + type)
+    }
     return out
   }, contact)
   console.log('Combat', results)
@@ -1048,8 +1080,63 @@ try {
     defense.start()
     for (let i = 0; i < 50; i++) defense.step(1 / 30)
     const e = guards[0]
-    const tick = () => defense.step(1 / 120)
-    Object.assign(e, { x: 2, z: 0 })
+    const tick = () => {
+      // Isolate the scripted attacker from randomly spawned reinforcements.
+      for (const other of guards) if (other !== e) other.freeze = 10
+      defense.step(1 / 120)
+    }
+    const dashPad = { axes: [0, 0, 0, 0], buttons: [{}, { pressed: true }] }
+    Object.assign(p, { x: -5, z: 2, angle: Math.PI / 2, ground: true, y: 0.03 })
+    Object.assign(e, { x: -3.6, z: 2, timer: 0 })
+    const extra = [
+      { x: -2.6, z: 2.5 }, { x: -2.6, z: 3.1 },
+      { x: -3, z: 2, bodyOffset: 2.32 }, { x: -5.4, z: 2 },
+    ].map(t => ({ hp: 3, altitude: 0, stun: 0, ...t }))
+    guards.push(...extra)
+    const dashStep = n => {
+      for (let i = 0; i < n; i++) move(p, dashPad, 1 / 120)
+    }
+    dashStep(27)
+    guards.splice(-extra.length)
+    if (Math.abs(p.x + 2) > 0.01 || p.evade || !e.stun || !extra[0].stun ||
+        extra.slice(1).some(t => t.stun) || e.hp !== e.maxHp) throw Error('Dash path or stun')
+    combat.step(0.1)
+    if (!e.stars?.visible || !e.g.rotation.z) throw Error('Missing stun animation')
+    const star = e.stars.children[0]
+    // Measure the orbit relative to its moving center, independent of the head tilt.
+    const offset = () => star.getWorldPosition(e.g.position.clone())
+      .sub(e.stars.getWorldPosition(e.g.position.clone()))
+    const first = offset()
+    const tilt = e.g.rotation.z
+    combat.step(0.1)
+    const second = offset()
+    if (first.distanceTo(second) < 0.3 || Math.abs(e.g.rotation.z - tilt) < 0.15)
+      throw Error('Stars or wobble did not move')
+    const position = e.x
+    tick()
+    if (e.x !== position || e.timer !== 0) throw Error('Stunned enemy acted')
+    for (let i = 0; i < 73; i++) combat.step(1 / 120)
+    if (e.stars.visible || e.g.rotation.x || e.g.rotation.z)
+      throw Error('Stun animation remained after recovery')
+    tick()
+    if (e.stun || !e.strike) throw Error('Enemy failed to resume')
+    if (e.strike.warning) throw Error('Unexpected Thumper indicator')
+    e.stun = 0.1
+    tick()
+    if (e.strike) throw Error('Stun did not interrupt windup')
+    combat.step(0.11)
+    dashPad.buttons[1].pressed = false
+    dashStep(1)
+    dashPad.buttons[1].pressed = true
+    dashStep(230)
+    if (p.evade || Math.abs(p.x + 2) > 0.01) throw Error('Dash repeated')
+    dashPad.buttons[1].pressed = false
+    dashStep(1)
+    dashPad.buttons[1].pressed = true
+    dashStep(1)
+    if (!p.evade) throw Error('Dash failed to recharge')
+    dashStep(27)
+    Object.assign(e, { x: 2, z: 0, timer: 0.3 })
     Object.assign(p, { x: 7.9, z: 0 })
     Object.assign(ally, { x: 2, z: 2 })
     Object.assign(third, { x: 2, z: -1, respawn: 1 })
@@ -1058,22 +1145,63 @@ try {
     ally.z = 9
     tick()
     if (e.x <= 2) throw Error('Failed to redirect before tree attack')
-    Object.assign(p, { x: 2.8, z: 0 })
+    Object.assign(e, { x: 2, z: 0 })
+    Object.assign(p, { x: 4.51, z: 0 })
     e.timer = 0
+    const advance = n => { for (let i = 0; i < n; i++) tick() }
     tick()
-    if (p.hp !== p.maxHp - 1 || defense.hp !== 20) throw Error('Player melee')
+    if (e.strike) throw Error('Thumper charged beyond 2.5 units')
+    p.x = e.x + 2.5
+    advance(12)
+    combat.damage(e, 1)
+    advance(34)
+    if (p.hp !== p.maxHp || !e.strike?.locked || e.strike.warning || e.limbs[1].position.z >= 0)
+      throw Error('Missing Thumper punch windup')
+    advance(29)
+    if (e.x < 3.6 || e.limbs[1].position.z < 0.9) throw Error('Missing punch dash')
+    if (p.hp !== p.maxHp - 1 || defense.hp !== 20 || e.strike) throw Error('Player melee')
+    const { hud, cam, scene } = window.sim
+    const marker = () => document.querySelector('.enemy-hit-marker')
+    const checkFeedback = () => {
+      combat.draw(1 / 60, cam)
+      hud.update()
+      const flashing = hero => {
+        hero.pose(hero, 0, 0, false, 1)
+        let red = false
+        hero.root.traverse(o => { if (o.material?.emissive?.r > 1) red = true })
+        return red
+      }
+      if (!flashing(p) || flashing(ally)) throw Error('Incorrect co-op hit tint')
+      if (marker() || !p.hurtTime || ally.hurtTime ||
+          document.querySelectorAll('.hero[data-hurt]').length !== 1 ||
+          !document.querySelector('.hero:first-child[data-hurt]') ||
+          ![...document.querySelectorAll('.damage-number')].some(n => n.textContent === '-1'))
+        throw Error('Missing or misdirected player hit feedback')
+      combat.updateHero(p, 0.5)
+      combat.draw(0.5, cam)
+      hud.update()
+      if (marker() || flashing(p) || document.querySelector('.hero[data-hurt]'))
+        throw Error('Hit flash persisted')
+    }
+    checkFeedback()
     Object.assign(p, { x: 7.1, z: 0 })
     Object.assign(e, { x: 1.04, z: 0, timer: 0 })
-    tick()
+    advance(98)
     p.x = 1.9
     e.timer = 0
-    tick()
+    advance(98)
     if (defense.hp !== 18 || p.hp !== p.maxHp - 1) throw Error('Sapling lock')
 
     Object.assign(e, { type: 'S', lockedOnTree: false, x: 4, z: 0, timer: 0 })
     Object.assign(p, { x: 4, z: 2 })
-    for (let i = 0; i < 50; i++) tick()
+    combat.damage(e, 1)
+    tick()
+    const glob = scene.getObjectByName('Spitter glob')
+    if (glob?.scale.x !== 0.44 || glob.position.z < 0.05 || e.timer !== 1.85 || marker())
+      throw Error('Spitter projectile, fire rate or early hit marker')
+    advance(49)
     if (p.hp !== p.maxHp - 2 || e.lockedOnTree) throw Error('Spitter aim')
+    checkFeedback()
     p.z = 7
     e.timer = 0
     tick()
@@ -1083,7 +1211,17 @@ try {
     if (!e.lockedOnTree || Math.cos(e.g.rotation.y) > 0.01)
       throw Error('Spitter did not commit at launch')
 
-    Object.assign(e, { type: 'F', x: 4, z: 0, hp: 100, lockedOnTree: false })
+    Object.assign(e, { type: 'F', x: 4, z: 0, hp: 100, lockedOnTree: false, timer: 0 })
+    advance(50)
+    if (!e.strike?.locked || e.bodyOffset < 3.6) throw Error('Missing Swoop windup')
+    const landing = e.strike.z
+    p.z += 2
+    advance(10)
+    if (e.strike.z !== landing) throw Error('Swoop tracked through dodge')
+    advance(21)
+    if (e.strike || p.hp !== p.maxHp - 2 || marker() || p.hurtTime)
+      throw Error('Swoop hit outside marker')
+    Object.assign(e, { x: 4, z: 0 })
     tick()
     if (e.bodyOffset < 2.1 || Math.abs(e.body.position.y + 0.2 - e.bodyOffset) > 0.001)
       throw Error('Flyer body and collision height disagree')
@@ -1210,10 +1348,46 @@ try {
       !defense.ended ||
       !defense.hp ||
       defense.wave !== 5 ||
-      types.size !== 3 ||
+      types.size !== 4 ||
       seen.size < 50
     )
       throw Error('Three-player wave sequence')
+  })
+  await page.goto('http://127.0.0.1:5173/')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.evaluate(() => {
+    const { defense, guards, players } = window.sim
+    const p = players[0]
+    defense.start()
+    let jumper
+    for (let i = 0; i < 600 && !jumper; i++) {
+      defense.step(1 / 30)
+      for (const enemy of guards) {
+        if (enemy.type === 'J') jumper = enemy
+        else enemy.hp = 0
+      }
+    }
+    if (defense.wave !== 2 || !jumper || jumper.arms.length || jumper.limbs.length)
+      throw Error('Missing Jumper model in wave two')
+    jumper.g.updateMatrixWorld(true)
+    jumper.g.traverse(part => {
+      if (!part.matrixWorld.elements.every(Number.isFinite)) throw Error('Invalid Jumper transform')
+    })
+    Object.assign(p, { x: 2, z: 2, y: 0.03 })
+    Object.assign(jumper, { x: -3.01, z: 2, phase: Math.PI, timer: 0 })
+    const advance = n => { for (let i = 0; i < n; i++) defense.step(1 / 120) }
+    advance(1)
+    if (jumper.strike || jumper.bodyOffset < 0.4) throw Error('Jumper hop or early attack')
+    jumper.x = -3
+    advance(60)
+    if (!jumper.strike?.warning?.root.parent || jumper.body.scale.y > 0.9 || jumper.body.scale.x < 1.7 ||
+        p.hp !== p.maxHp) throw Error('Jumper did not charge at five units')
+    const ring = jumper.strike.warning.root
+    advance(24)
+    if (jumper.bodyOffset < 1.2 || jumper.body.scale.z < 1.85 || p.hp !== p.maxHp) throw Error('Jumper leap')
+    window.sim.combat.damage(jumper, 1)
+    advance(14)
+    if (p.hp !== p.maxHp - 1 || ring.parent || jumper.strike) throw Error('Jumper landing')
   })
   await page.goto('http://127.0.0.1:5173/')
   await page.waitForFunction(() => window.sim?.defense.ready)
@@ -1238,7 +1412,7 @@ try {
     'Run',
     'Jump',
     'Combo',
-    'Shield',
+    'Shield Dash',
     'Titan Smash',
     'Oakbreaker',
     'Archer',

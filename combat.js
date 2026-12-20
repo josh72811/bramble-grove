@@ -21,6 +21,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       altitude: 0,
       rise: 0,
       freeze: 0,
+      stun: 0,
       respawn: 0,
     })
     const bar = document.createElement('div')
@@ -86,28 +87,51 @@ export function createCombat(scene, guards, tone, burst, floor) {
     if (!target.hp && !target.enemy) target.respawn = 3.5
   }
 
+  // Sample each movement substep so a dash cannot skip a target or hit it twice.
+  function dashContact(p, spec) {
+    const { hits } = p.evade
+    for (const target of guards) {
+      if (!target.hp || hits.has(target) || !overlapsHeight(target, p.y, p.y + 1.6)) continue
+      const dx = target.x - p.x, dz = target.z - p.z
+      if (hypot(dx, dz) > spec.radius || dx * sin(p.angle) + dz * cos(p.angle) < 0) continue
+      hits.add(target)
+      target.stun = max(target.stun, spec.stun)
+      effects.goldSparks(target, false)
+      p.shieldImpact = true
+      p.reaction = 0.54
+      tone(940, 0.15, 0.07, 480)
+    }
+  }
+
   function endCast(p) {
     if (p.cast?.charging) p[p.cast.type + 'CD'] = p.cast.area.cancelCD
     p.cast?.marker?.dispose()
+    if (p.cast?.falling) for (const shot of p.cast.falling) shot.fx.dispose()
     p.cast = null
   }
   function hurt(p, amount) {
-    if (p.evade || p.respawn || p.invulnerable > 0) return
+    if (p.evade || p.respawn || p.invulnerable > 0 || !p.hp || amount <= 0) return
     p.hp = max(0, p.hp - amount)
-    damageNumber(p, amount, '#ff8367')
+    p.shieldImpact = false
+    p.reaction = 0.54
+    p.hurtTime = 0.42
+    p.shake = max(p.shake, 0.11)
+    damageNumber(p, -amount, '#ff624e', true)
+    burst(p.x, p.y + 1.1, p.z, 0xff3929)
+    tone(175, 0.22, 0.13, 38)
     if (p.hp) return
     endCast(p)
     cancelDraw(p)
     endRapid(p)
     p.aimHold = 0
     p.respawn = 2.5
-    p.blocking = false
     p.attack = p.chain = p.buffer = p.jump = 0
-    p.root.visible = p.sector.visible = p.shadow.visible = false
+    p.root.visible = p.shadow.visible = false
     p.label.hidden = true
     burst(p.x, p.y + 1, p.z, 0xf85439)
   }
   function updateHero(p, dt) {
+    p.hurtTime = max(0, (p.hurtTime ?? 0) - dt)
     const pool = classes[p.kind].resource
     if (pool) p.energy = min(pool.max, p.energy + dt * pool.regen)
     if (p.rapid) {
@@ -132,7 +156,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       vy: 0,
       vz: 0,
       ground: true,
-      brace: 0,
+      shieldImpact: false,
       reaction: 0,
     })
     p.root.visible = p.shadow.visible = true
@@ -160,6 +184,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     const marker = effects.telegraph(area.effect, area)
     if (spec.cost) p.energy -= spec.cost
     p.cast = { type, area, marker, progress: 0, charging: !!area.chargeUntil }
+    if (area.shots) Object.assign(p.cast, { remaining: area.shots, falling: [], age: 0 })
     p.jump = p.chain = p.buffer = 0
     if (p.cast.charging) {
       tone(165, 0.12, 0.05, 260)
@@ -224,10 +249,54 @@ export function createCombat(scene, guards, tone, burst, floor) {
       from = end
     }
   }
-  function advanceCast(p, dt) {
+  function strikeArea(area) {
+    effects.impact(area.effect, area)
+    for (const guard of guards) {
+      if (contains(area, guard))
+        damage(guard, area.damage, { ...area, heavy: true })
+    }
+  }
+
+  function advanceStarfall(p, cast, dt, fire, cancel) {
+    const { area, falling } = cast
+    cast.age += dt
+    cast.progress = min(0.62, cast.progress + dt / area.duration)
+    if (cancel) cast.remaining = 0
+    if (fire && cast.remaining) {
+      // Each meteor keeps the position selected on that press.
+      const target = { ...area }
+      falling.push({ target, fx: effects.meteor(target), time: 0 })
+      cast.remaining--
+      cast.progress = 0.25
+      tone(730, 0.28, 0.06, 120)
+    }
+    if (cast.remaining) cast.marker.set(0.56 + 0.12 * sin(cast.age * 5))
+    else if (cast.marker) {
+      cast.marker.dispose()
+      cast.marker = null
+    }
+    for (let i = falling.length - 1; i >= 0; i--) {
+      const shot = falling[i]
+      shot.time += dt
+      const progress = shot.time / (area.duration * contact)
+      if (progress < 1) {
+        shot.fx.set(progress)
+        continue
+      }
+      shot.fx.dispose()
+      falling.splice(i, 1)
+      strikeArea(shot.target)
+      tone(145, 0.36, 0.17, 32)
+      p.shake = 0.14
+    }
+    if (!cast.remaining && !falling.length) endCast(p)
+  }
+
+  function advanceCast(p, dt, fire = false, cancel = false) {
     const cast = p.cast
     if (!cast) return
     const area = cast.area
+    if (cast.falling) return advanceStarfall(p, cast, dt, fire, cancel)
     const previous = cast.progress
     cast.progress = min(1, cast.progress + dt / area.duration)
     if (area.turns) advanceSpin(p, cast, previous)
@@ -256,13 +325,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         cast.marker = null
         if (area.effect === 'fan') {
           launch(p, false, area)
-        } else {
-          effects.impact(area.effect, area)
-          for (const guard of guards) {
-            if (contains(area, guard))
-              damage(guard, area.damage, { ...area, heavy: true })
-          }
-        }
+        } else strikeArea(area)
         const ultimate = cast.type === 'ultimate'
         tone(ultimate ? 145 : 210, ultimate ? 0.62 : 0.38, 0.22, 32)
         tone(area.freeze ? 1030 : 480, 0.23, 0.095, area.freeze ? 1870 : 65)
@@ -279,7 +342,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   const arrowReach = 0.62
   function shotOverlaps(g, distance, y, size, reach = arrowReach) {
     const padding = g.enemy && g.type !== 'F' ? 0.14 : 0
-    return distance < reach + padding && overlapsHeight(g, y - size - padding, y + size)
+    return distance < reach + padding + (g.extraRadius ?? 0) && overlapsHeight(g, y - size - padding, y + size)
   }
   function shotTarget(x, y, z, size, reach) {
     return guards.find(g => g.hp && shotOverlaps(g, hypot(g.x - x, g.z - z), y, size, reach))
@@ -524,6 +587,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     updateShots(dt)
     for (const t of guards) {
       t.hit = max(0, t.hit - dt)
+      t.stun = max(0, t.stun - dt)
       t.freeze = max(0, t.freeze - dt)
       if (t.rise || t.altitude) {
         t.rise -= 25 * dt
@@ -540,9 +604,26 @@ export function createCombat(scene, guards, tone, burst, floor) {
       }
       t.g.visible = !!(t.hp || t.altitude || t.hit)
       t.g.position.y = 0.2 + t.altitude
-      t.g.rotation.x = t.altitude
+      const recoil = t.altitude
         ? -min(0.86, t.altitude * 0.55)
         : -sin(t.hit * 25) * t.hit * 1.6
+      if (t.hp && t.stun > 0) {
+        const elapsed = classes.swordsman.evade.stun - t.stun
+        const phase = elapsed * Math.PI * 5
+        const wobble = 0.24 * min(1, elapsed / 0.07, t.stun / 0.12)
+        // Tip around the feet in local space, leaving facing and collision intact.
+        t.g.rotation.set(recoil + wobble * cos(phase), t.g.rotation.y, wobble * sin(phase), 'YXZ')
+        const stars = t.stars ??= effects.stunStars(t.g)
+        stars.visible = true
+        stars.position.y = t.enemy ? t.bodyOffset + t.hitHeight + 0.2 : 2.55
+        // Follow the swaying head but keep the orbit level in world space.
+        stars.quaternion.copy(t.g.quaternion).invert()
+        stars.rotateY(-phase * 0.8)
+        stars.scale.setScalar(min(1, elapsed / 0.06, t.stun / 0.1))
+      } else {
+        if (t.stars) t.stars.visible = false
+        t.g.rotation.set(recoil, t.g.rotation.y, 0, 'XYZ')
+      }
       t.ice.visible = t.freeze > 0
     }
   }
@@ -563,7 +644,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         t.bar.hidden = true
         continue
       }
-      project(t.bar, t.x, barHeight(t), t.z, cam)
+      project(t.bar, t.x, barHeight(t) + (t.stun ? 1.15 : 0), t.z, cam)
       t.bar.firstChild.style.width = (100 * t.hp) / t.maxHp + '%'
       t.bar.classList.toggle('frozen', t.freeze > 0)
     }
@@ -581,7 +662,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         l.y + 0.3 + 1.32 * Math.sqrt(l.age),
         l.z,
         cam,
-        l.side * (25 + l.age * 36),
+        l.side * ((l.target.root ? 48 : 25) + l.age * 36),
       )
       l.label.style.opacity = min(1, (0.87 - l.age) * 3.9)
       const kick = Math.exp(-l.age * 10)
@@ -598,6 +679,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     startCast,
     advanceCast,
     damage,
+    dashContact,
     hurt,
     updateHero,
     drawBow,

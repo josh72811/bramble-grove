@@ -578,6 +578,12 @@ export function createSwordsman(root, color, variant = null) {
   blade.material = blade.material.clone()
   blade.material.emissive.setHex(0xffa319)
   const chime = shieldChime(buckler)
+  // The shared paint and metal must never flash on a teammate.
+  const hurtPaint = paint.clone(), hurtMetal = metal.clone()
+  body.traverse(part => {
+    if (part.material === paint) part.material = hurtPaint
+    else if (part.material === metal) part.material = hurtMetal
+  })
   const tails = [-1, 1].map((s) => scarfTail(torso, color, s))
   const trail = bladeTrail(root, sword)
   const { smoothstep: smooth, lerp: mix, clamp } = T.MathUtils
@@ -592,15 +598,17 @@ export function createSwordsman(root, color, variant = null) {
     takeoff = -10,
     lean = 0
   return function pose(player, run, progress, attacking, time) {
+    const flash = T.MathUtils.smoothstep(player.hurtTime ?? 0, 0.19, 0.38)
+    hurtPaint.emissive.setRGB(2.2 * flash, 0.075 * flash, 0.025 * flash)
+    hurtMetal.emissive.copy(hurtPaint.emissive)
     const {
       phase,
       ground,
       vy,
       angle,
       combo,
-      brace = 0,
       reaction = 0,
-      blocked = false,
+      shieldImpact = false,
     } = player
     const cast = !variant && player.cast
     const swing = !variant && !cast && attacking
@@ -661,13 +669,14 @@ export function createSwordsman(root, color, variant = null) {
       ? 1 - smooth(time - landed, 0, 0.064)
       : smooth(time - takeoff, 0, 0.085)
     const fall = ground ? 1 : smooth(-vy, -4, 9)
-    const elapsed = blocked ? 0.54 - reaction : 1
+    const elapsed = shieldImpact ? 0.54 - reaction : 1
     chime(elapsed)
     const vibration = sin(elapsed * 65) * Math.exp(-elapsed * 9)
-    const recoil = blocked
+    const recoil = shieldImpact
       ? smooth(elapsed, 0, 0.05) * (1 - smooth(elapsed, 0.05, 0.23))
       : smooth(reaction, 0.32, 0.54)
-    const defending = swing || cast ? 0 : brace
+    const dash = !variant && player.evade ? player.evade.progress : 0
+    const defending = smooth(dash, 0, 0.16) * (1 - smooth(dash, 0.72, 1))
     const sprint = smooth(run, 0.46, 1) * (1 - air)
     const stride = Math.sqrt(run) * (1 - air)
     const beat = sin(phase) * stride
@@ -865,7 +874,7 @@ export function createSwordsman(root, color, variant = null) {
       const ready = (1 - air) * (1 - weight)
       torso.rotation.x =
         mix(torso.rotation.x, 0.36 + 0.018 * breath, defending) -
-        recoil * (blocked ? 0.11 : 0.42)
+        recoil * (shieldImpact ? 0.11 : 0.42)
       torso.rotation.y = mix(torso.rotation.y, -0.66, defending)
       torso.rotation.z += 0.095 * defending
       if (wind) {

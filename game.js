@@ -439,64 +439,6 @@ instanceScenery(land)
 for (const t of trees) instanceScenery(t.g)
 const players = [],
   colors = [0xf54322, 0x1788ff, 0x9642ea, 0x18b88d]
-const shield = {}
-function updateBlockSettings() {
-  shield.radius = $('#radius').valueAsNumber
-  shield.half = T.MathUtils.degToRad($('#arc').valueAsNumber / 2)
-  shield.cosine = cos(shield.half)
-  $('#radiusValue').textContent = shield.radius.toFixed(1) + ' units'
-  $('#arcValue').textContent = $('#arc').value + '°'
-  for (const p of players) drawSector(p.sector)
-}
-$('#radius').oninput = $('#arc').oninput = updateBlockSettings
-updateBlockSettings()
-
-// The player's local forward axis is +Z. Both radial edges meet at the feet.
-function drawSector(sector) {
-  for (const o of sector.children) {
-    o.geometry.dispose()
-    o.material.dispose()
-  }
-  sector.clear()
-  const { radius, half } = shield
-  function layer(geometry, color, opacity) {
-    const o = new T.Mesh(
-      geometry,
-      new T.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity,
-        side: T.DoubleSide,
-        depthWrite: false,
-        // Keep the outline readable when the hero faces away from the camera.
-        depthTest: opacity < 0.5,
-      }),
-    )
-    o.rotation.x = pi / 2
-    o.renderOrder = opacity < 0.5 ? 1 : 2
-    sector.add(o)
-    return o
-  }
-  layer(
-    new T.CircleGeometry(radius, 64, pi / 2 - half, 2 * half),
-    0x00bbdf,
-    0.33,
-  )
-  layer(
-    new T.RingGeometry(radius - 0.055, radius, 64, 1, pi / 2 - half, 2 * half),
-    0x7bffff,
-    1,
-  )
-  for (const a of [-half, 0, half]) {
-    const line = layer(
-      new T.PlaneGeometry(a === 0 ? 0.025 : 0.042, radius),
-      0xeaffff,
-      a === 0 ? 0.6 : 1,
-    )
-    line.rotation.set(pi / 2, a, 0, 'YXZ')
-    line.position.set((sin(a) * radius) / 2, 0, (cos(a) * radius) / 2)
-  }
-}
 const keyboardTest = params.has('keyboard-test')
 const layouts = keyboardTest
   ? [
@@ -532,11 +474,11 @@ const layouts = keyboardTest
         left: 'KeyA',
         down: 'KeyS',
         right: 'KeyD',
-        attack: 'KeyX',
+        attack: 'KeyJ',
         jump: 'Space',
-        guard: 'KeyB',
-        special: 'KeyY',
-        ultimate: 'KeyQ',
+        guard: 'KeyK',
+        special: 'KeyL',
+        ultimate: 'Semicolon',
         picker: 'KeyC',
       },
     ]
@@ -582,9 +524,6 @@ function spawn(id) {
     0.34,
   )
   shadow.castShadow = false
-  const sector = group(scene)
-  drawSector(sector)
-  sector.visible = false
   const label = document.createElement('div')
   label.className = 'marker'
   label.textContent = 'P' + (i + 1)
@@ -597,6 +536,7 @@ function spawn(id) {
     models: new Map([['swordsman', { model, pose }]]),
     cooldowns: {},
     color: c,
+    energy: classes.swordsman.resource.max,
     hp: classes.swordsman.hp,
     maxHp: classes.swordsman.hp,
     startX,
@@ -610,7 +550,6 @@ function spawn(id) {
     root,
     pose,
     shadow,
-    sector,
     label,
     x: startX,
     z: startZ,
@@ -624,10 +563,8 @@ function spawn(id) {
     coyote: 0.1,
     jump: 0,
     attack: 0,
-    blocking: false,
-    brace: 0,
     reaction: 0,
-    blocked: false,
+    shieldImpact: false,
     buffer: 0,
     combo: 0,
     chain: 0,
@@ -718,8 +655,6 @@ function setClass(p, kind) {
     combo: 0,
     chain: 0,
     buffer: 0,
-    blocking: false,
-    brace: 0,
     queued: null,
   })
 }
@@ -739,7 +674,6 @@ const defense = practice
       guards,
       combat,
       sapling,
-      shield,
       group,
       ball,
       cone,
@@ -1013,22 +947,8 @@ const aimLine = box(scene, warning, 0, 0.06, 0, 0.064, 0.018, 1)
 aimLine.castShadow = aimLine.visible = false
 const shot = { delay: 2.4, remaining: 0, dx: 0, dz: 0 }
 
-function receiveArrow(p, blocked) {
-  p.blocked = blocked
-  p.reaction = 0.54
-  burst(
-    arrow.position.x,
-    1.12,
-    arrow.position.z,
-    p.blocked ? 0x61edff : 0xff4421,
-  )
-  if (p.blocked) {
-    tone(1240, 0.2, 0.09, 980)
-    tone(1850, 0.12, 0.05, 1680)
-  } else {
-    combat.hurt(p, 1)
-    tone(130, 0.22, 0.13, 34)
-  }
+function receiveArrow(p) {
+  combat.hurt(p, 1)
 }
 function updateArchery(dt) {
   if (shot.remaining > 0) {
@@ -1055,14 +975,8 @@ function updateArchery(dt) {
         const dx = tip.x - p.x,
           dz = tip.z - p.z
         const distance = hypot(dx, dz)
-        const forward = dx * sin(p.angle) + dz * cos(p.angle)
-        const blocked =
-          p.blocking &&
-          distance <= shield.radius &&
-          forward >= distance * shield.cosine - 1e-8 &&
-          dx * shot.dx + dz * shot.dz < 0
-        if (!blocked && distance > 0.43) continue
-        receiveArrow(p, blocked)
+        if (distance > 0.43) continue
+        receiveArrow(p)
         shot.remaining = 0
         break
       }
@@ -1081,8 +995,8 @@ function updateArchery(dt) {
   aimLine.visible = false
   if (
     !target ||
-    archer.hit > 0 ||
     !archer.hp ||
+    archer.stun ||
     archer.freeze ||
     archer.altitude ||
     archer.rise
@@ -1129,6 +1043,9 @@ function constrainPosition(p) {
       p.z += v * (r / d - 1)
     }
   }
+  constrainToMap(p)
+}
+function constrainToMap(p) {
   if (practice) {
     p.x = min(12, max(-12, p.x))
     p.z = min(9, max(-9, p.z))
@@ -1151,6 +1068,7 @@ function rememberBowAim(draw, tilt, heading) {
 function advanceEvade(p, spec, dt) {
   const action = p.evade
   const before = action.progress
+  if (spec.stun && before === 0) combat.dashContact(p, spec)
   action.progress = min(1, before + dt / spec.duration)
   const travel = spec.instant
     ? (before === 0 ? spec.distance : 0)
@@ -1161,6 +1079,7 @@ function advanceEvade(p, spec, dt) {
     p.x += sin(p.angle) * travel / steps
     p.z += cos(p.angle) * travel / steps
     constrainPosition(p)
+    if (spec.stun) combat.dashContact(p, spec)
   }
   if (spec.instant && before === 0) burst(p.x, p.y + 1, p.z, 0x79edff)
   if (action.progress >= 1) p.evade = null
@@ -1219,7 +1138,6 @@ function move(p, g, dt, renderPose = true) {
   const a = pressed(g, 0) || key('jump'),
     attack = key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2)),
     defend = pressed(g, 1) || key('guard'),
-    guard = defend && !kit.evade,
     dodge = defend && !p.prevDefend && kit.evade
   p.prevDefend = defend
   p.jump -= dt
@@ -1260,6 +1178,10 @@ function move(p, g, dt, renderPose = true) {
     p.energy -= dodge.cost
     p.aimHold = 0
     p.evade = { progress: 0 }
+    if (dodge.stun) {
+      p.evade.hits = new Set()
+      burst(p.x, 0.18, p.z, 0xffd56a)
+    }
     if (power) p.angle = Math.atan2(x, z)
     p.vx = p.vz = p.jump = p.buffer = 0
     if (dodge.instant) burst(p.x, p.y + 1, p.z, 0xad80ff)
@@ -1268,13 +1190,24 @@ function move(p, g, dt, renderPose = true) {
   const whirl = p.cast?.area.turns && !p.cast.charging
   const strafing = p.cast?.charging || whirl
   if (p.cast && !strafing) {
-    p.blocking = false
-    p.brace = 0
+    const { area, marker } = p.cast
+    if (area.aimSpeed && marker && power) {
+      const dx = area.x - p.x + x * area.aimSpeed * dt
+      const dz = area.z - p.z + z * area.aimSpeed * dt
+      const scale = max(1, hypot(dx, dz) / area.aimRange)
+      area.x = p.x + dx / scale
+      area.z = p.z + dz / scale
+      constrainToMap(area)
+      area.y = floor(area.x, area.z)
+      marker.root.position.set(area.x, area.y, area.z)
+      if (hypot(area.x - p.x, area.z - p.z) > 0.1)
+        p.angle = Math.atan2(area.x - p.x, area.z - p.z)
+    }
+    const fire = attack && !p.prevX
     p.prevA = a
     p.prevX = attack
     p.reaction = max(0, p.reaction - dt)
-    p.sector.visible = false
-    combat.advanceCast(p, dt)
+    combat.advanceCast(p, dt, fire, !!dodge)
     if (renderPose) {
       p.root.position.set(p.x, p.y, p.z)
       p.root.rotation.y = p.angle
@@ -1283,13 +1216,10 @@ function move(p, g, dt, renderPose = true) {
     return
   }
   if (!p.evade && !strafing && a && !p.prevA) p.jump = 0.135
-  if (p.evade || guard || strafing) p.buffer = 0
+  if (p.evade || strafing) p.buffer = 0
   else if ((attack && !p.prevX) || (p.rapid && stickReleased)) p.buffer = 0.18
   p.prevA = a
   p.prevX = attack
-  const blocking = !strafing && guard && p.attack <= 0
-  p.blocking = blocking
-  p.brace = T.MathUtils.damp(p.brace, blocking ? 1 : 0, 29, dt)
   p.reaction = max(0, p.reaction - dt)
   p.coyote = p.ground ? 0.105 : p.coyote - dt
   if (p.jump > 0 && p.coyote > 0) {
@@ -1302,7 +1232,10 @@ function move(p, g, dt, renderPose = true) {
   // Keep the final stick heading through release, even with left-stick input.
   const aimLocked = p.aimHold > 0 || (!p.rapid && (bowStick || stickReleased ||
     ((p.bowTrigger || wasTrigger) && p.draw?.heading != null)))
-  if (!aimLocked && !p.evade && !strafing && power && p.attack < 0.115) {
+  const aimingBolt = p.kind === 'wizard' && (p.attack > 0 ? !p.struck : p.buffer > 0)
+  if (aimingBolt && power && !p.evade) {
+    p.angle = Math.atan2(x, z)
+  } else if (!aimLocked && !p.evade && !strafing && power && p.attack < 0.115) {
     const delta = Math.atan2(x, z) - p.angle
     p.angle += Math.atan2(sin(delta), cos(delta)) * min(1, dt * 26)
   }
@@ -1355,7 +1288,7 @@ function move(p, g, dt, renderPose = true) {
   if (p.evade || p.draw) x = z = power = 0
   const speed =
       whirl ? p.cast.area.moveSpeed :
-      6.7 * (blocking || strafing ? 0.3 : spin ? 0.19 : swing ? 0.66 : 1),
+      6.7 * (strafing ? 0.3 : spin ? 0.19 : swing ? 0.66 : 1),
     dx = x * speed - p.vx,
     dz = z * speed - p.vz
   const along = p.vx * x + p.vz * z
@@ -1389,7 +1322,7 @@ function move(p, g, dt, renderPose = true) {
   if (releaseStage) combat.launch(p, releaseStage === 'perfect')
   if (p.draw && renderPose) combat.aimBow(p)
   // Trigger contact when the cut crosses the forward direction.
-  if (swing && progress >= (kit.projectile ? primaryRelease : 0.31) && !p.struck) {
+  if (swing && progress >= (kit.projectile ? kit.release ?? primaryRelease : 0.31) && !p.struck) {
     p.struck = true
     if (kit.projectile) combat.launch(p)
     else
@@ -1440,9 +1373,6 @@ function move(p, g, dt, renderPose = true) {
   p.root.position.set(p.x, p.y, p.z)
   p.root.rotation.y = p.angle
   p.shadow.position.set(p.x, ground + 0.017, p.z)
-  p.sector.visible = blocking && $('#showBlock').checked
-  p.sector.position.set(p.x, ground + 0.046, p.z)
-  p.sector.rotation.y = p.angle
   p.pose(p, run, progress, swing, time)
 }
 let cx = -1,
@@ -1493,8 +1423,12 @@ function frame(now) {
     const subjects = practice
       ? players
       : [{ x: 0, z: 0 }, ...players.filter((p) => !p.respawn)]
-    const xs = subjects.map((p) => p.x),
-      zs = subjects.map((p) => p.z),
+    const focus = [...subjects]
+    for (const p of players) {
+      if (p.cast?.marker && p.cast.area.aimSpeed) focus.push(p.cast.area)
+    }
+    const xs = focus.map((p) => p.x),
+      zs = focus.map((p) => p.z),
       aspect = innerWidth / innerHeight
     const ease = 1 - Math.exp(-6 * dt)
     cx += ((max(...xs) + min(...xs)) / 2 - cx) * ease
@@ -1536,7 +1470,6 @@ function frame(now) {
     cam.updateMatrixWorld()
     for (let p of players) {
       p.label.toggleAttribute('data-rapid', !!p.rapid)
-      p.label.style.color = p.blocking ? '#8fffff' : ''
       let v = new T.Vector3(
         p.x,
         p.y + (p.kind === 'wizard' ? 3.44 : 2.8),

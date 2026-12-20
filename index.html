@@ -24,7 +24,7 @@
       aside,
       .pill,
       button,
-      i,
+      footer i,
       b {
         display: flex;
         align-items: center;
@@ -117,7 +117,7 @@
         padding: 0 21px;
         font-size: 15px;
       }
-      i,
+      footer i,
       b {
         font: 900 17px Arial;
         border-radius: 50%;
@@ -130,20 +130,20 @@
           inset 0 2px #fff5;
         margin-left: 10px;
       }
-      i:first-child {
+      footer i:first-child {
         margin-left: 0;
         background: #fffae0;
         font-size: 13px;
       }
-      i:nth-child(3) {
+      footer i:nth-child(3) {
         background: #8ae653;
         color: #194721;
       }
-      i:nth-child(4) {
+      footer i:nth-child(4) {
         background: #ff6756;
         color: #531909;
       }
-      i:nth-child(5) {
+      footer i:nth-child(5) {
         background: #ffda47;
         color: #563802;
       }
@@ -288,6 +288,8 @@
       }
       .resource i::before { background: #63895b }
       .resource i.full::before { background: linear-gradient(#d6fa71, #65bd40) }
+      .resource.swordsman i::before { background: #977641 }
+      .resource.swordsman i.full::before { background: linear-gradient(#fff49c, #eba62b) }
       .health {
         position: relative;
         display: block;
@@ -514,27 +516,6 @@
       }
       dialog p {
         margin: 9px 0;
-      }
-      fieldset {
-        border: 1px solid #fff4;
-        border-radius: 12px;
-        padding: 8px 14px;
-      }
-      fieldset label {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      fieldset input {
-        accent-color: #56e7e9;
-      }
-      fieldset input[type='range'] {
-        flex: 1;
-      }
-      fieldset output {
-        width: 5em;
-        text-align: right;
-        color: #8fffff;
       }
       dialog::backdrop {
         background: #0d292968;
@@ -769,22 +750,22 @@
           <tr>
             <td>Attack / Jump</td>
             <td>X / A</td>
-            <td>X / Space</td>
+            <td>J / Space</td>
           </tr>
           <tr>
             <td>Defense</td>
             <td>B</td>
-            <td>B</td>
+            <td>K</td>
           </tr>
           <tr>
             <td>Class skill</td>
             <td>Y</td>
-            <td>Y</td>
+            <td>L</td>
           </tr>
           <tr>
             <td>Ultimate</td>
             <td>LB + RB together</td>
-            <td>Q</td>
+            <td>;</td>
           </tr>
           <tr>
             <td>Choose class</td>
@@ -798,39 +779,13 @@
           </tr>
         </tbody>
       </table>
-      <div class="stick-help">Archer: aim with RS. Release RS or hold and release RT to shoot. Steer Arrow Fan with RS. Wizard: aim with LS and fire with X.</div>
+      <div class="stick-help">Archer: aim with RS. Release RS or hold and release RT to shoot. Steer Arrow Fan with RS.<br />
+        Wizard: steer spells with movement controls. During Starfall, tap Attack for each meteor or Defense to finish early.</div>
       <p>
         Swordsman: hold skill for Titan Smash or hold ultimate for a moving spin.<br />
-        Hold B to shield or tap to roll or blink. A red line warns you before each shot.<br />
+        Tap Defense to dash and stun, roll, or blink. A red line warns you before each shot.<br />
         Press Menu on another controller to join, up to four players.
       </p>
-      <fieldset>
-        <legend>Swordsman block settings</legend>
-        <label
-          >Radius
-          <input
-            id="radius"
-            type="range"
-            min="0.6"
-            max="2"
-            step="0.1"
-            value="1.2" /><output for="radius" id="radiusValue"></output
-        ></label>
-        <label
-          >Arc
-          <input
-            id="arc"
-            type="range"
-            min="30"
-            max="180"
-            step="5"
-            value="90" /><output for="arc" id="arcValue"></output
-        ></label>
-        <label
-          ><input type="checkbox" checked id="showBlock" />Show block area while
-          guarding</label
-        >
-      </fieldset>
       <div id="status"></div>
       <div>
         <button id="resume">Resume</button

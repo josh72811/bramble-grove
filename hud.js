@@ -5,7 +5,7 @@ const style = {
     accent: '#e86f39',
     dark: '#723020',
     role: 'Melee',
-    special: 'Hold to leap and slam. Strafe at guard speed. Cancel costs 0.6s.',
+    special: 'Hold to leap and slam. Strafe slowly. Cancel costs 0.6s.',
     ultimate:
       'Hold to charge. Steer through eight spins, hitting each enemy once.',
     art: `<path fill="#fff9df" d="M24 47L27 35L58 11L54 26L34 46Z"/>
@@ -30,8 +30,8 @@ const style = {
     accent: '#9372df',
     dark: '#483875',
     role: 'Magic',
-    special: 'Freeze enemies caught in a circle ahead of you.',
-    ultimate: 'Call down a meteor to strike a wide area and launch enemies.',
+    special: 'Move the circle during windup to freeze enemies inside.',
+    ultimate: 'Move to aim. Tap Attack for each of 7 meteors. Defense ends the cast.',
     art: `<path d="M19 56L42 33" stroke="#ffcf80" stroke-width="6" stroke-linecap="round"/>
       <path fill="#ffcf80" d="M26 21L44 32L54 45L36 37Z"/>
       <path fill="#99faff" d="M56 14L52 30L40 32L38 19Z"/>
@@ -52,7 +52,7 @@ function emblem(kind) {
 function choice(kind) {
   const data = classes[kind]
   const info = style[kind]
-  const cost = (move) => move?.cost ? ' · ' + move.cost + (kind === 'wizard' ? ' MP' : ' stamina') : ''
+  const cost = (move) => move?.stun ? ' (stuns)' : move?.cost ? ' · ' + move.cost + (kind === 'wizard' ? ' MP' : ' stamina') : ''
   const card = document.createElement('button')
   card.style.setProperty('--dark', info.dark)
   card.innerHTML = `${emblem(kind)}
@@ -73,6 +73,17 @@ function timer(p, key, node) {
   const remaining = Math.max(0, p[cooldown])
   const rapid = key === 'ultimate' && p.rapid > 0
   const casting = rapid || p.cast?.type === key
+  const shots = casting && p.cast?.area.shots
+  if (shots) {
+    node.toggleAttribute('data-cast', true)
+    node.removeAttribute('data-wait')
+    const label = p.cast.remaining + '/' + shots
+    if (node.lastElementChild.textContent !== label) {
+      node.lastElementChild.textContent = label
+      node.style.setProperty('--amount', p.cast.remaining / shots)
+    }
+    return
+  }
   const charging = casting && p.cast?.charging
   const amount = rapid ? p.rapid / ability.casts.ultimate.duration : charging
     ? p.cast.progress / p.cast.area.chargeUntil
@@ -122,10 +133,11 @@ function playerCard(index, color, open) {
         <span class="skill-timer" title="${data.ultimate}"><strong>LB+RB</strong><span></span></span>`
       health = card.querySelector('.health')
       meter = card.querySelector('.resource')
-      if (meter && kind === 'archer') meter.innerHTML = '<i></i>'.repeat(data.resource.max)
+      if (meter && kind !== 'wizard') meter.innerHTML = '<i></i>'.repeat(data.resource.max)
       ;[special, ultimate] = card.querySelectorAll('.skill-timer')
     }
     const hp = Math.max(0, Math.ceil(p.hp))
+    card.toggleAttribute('data-hurt', p.hurtTime > 0)
     const label =
       p.respawn > 0
         ? 'Revive ' + Math.ceil(p.respawn) + 's'
@@ -136,7 +148,7 @@ function playerCard(index, color, open) {
     }
     if (meter) {
       const pool = classes[kind].resource
-      if (kind === 'archer') {
+      if (kind !== 'wizard') {
         for (let i = 0; i < pool.max; i++) {
           const fill = Math.min(1, Math.max(0, p.energy - i))
           meter.children[i].style.setProperty('--amount', fill.toFixed(3))

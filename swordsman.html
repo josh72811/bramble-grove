@@ -128,7 +128,7 @@
       <button data-mode="run">Run</button>
       <button data-mode="jump">Jump</button>
       <button data-mode="primary">Combo</button>
-      <button data-mode="block">Block</button>
+      <button data-mode="block">Shield Dash</button>
       <button data-mode="special"></button>
       <button data-mode="ultimate"></button>
       <button id="speed" aria-pressed="false">Slow motion</button>
@@ -290,7 +290,6 @@
         ability && !rapid && elapsed < ability.duration
           ? { type: mode, progress: elapsed / ability.duration }
           : null
-      const holding = mode === 'block' && !hero.evade
       const dodgeTime = clock % 1.4
       const evade = mode === 'block' && hero.evade && dodgeTime < hero.evade.duration
         ? { progress: dodgeTime / hero.evade.duration }
@@ -314,10 +313,6 @@
           combo,
           draw,
           evade,
-          blocking: holding,
-          brace: holding ? Math.min(1, clock * 8) : 0,
-          blocked: holding,
-          reaction: holding ? Math.max(0, 0.54 - ((clock + 1) % 1.8)) : 0,
         },
         run,
         progress,
