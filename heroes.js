@@ -145,6 +145,12 @@ function makeArcher(rig) {
   box(arrow, cream, 0, 0, 0.094, 0.026, 0.082, 0.18)
   return (state) => {
     const { player } = state
+    if (player.downed) {
+      arrow.visible = false
+      bow.scale.setScalar(1)
+      orient(0, -1.35 * smooth(player.fall, 0.24, 0.77), -0.23)
+      return
+    }
     const { weight, pull, t, release } = action(state)
     const elevation = (player.draw?.pitch ?? 0) * weight
     head.rotation.x -= elevation * 0.4
@@ -267,6 +273,10 @@ function makeWizard(rig) {
     const { time, player } = state
     const appear = player.evade ? smooth(player.evade.progress, 0, 0.94) : 1
     rig.body.scale.set(0.04 + 0.96 * appear, 1.3 - 0.3 * appear, 0.04 + 0.96 * appear)
+    if (player.downed) {
+      orient(0, 0, 0.25)
+      return
+    }
     const castForward = weight - pull
     arms[0].rotation.x = -0.32 - 0.65 * weight - 0.47 * castForward
     arms[0].rotation.z = -0.37 - 0.33 * pull

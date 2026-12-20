@@ -818,15 +818,34 @@ try {
     check(!bolt.parent && guards[0].hp === 3, 'Expired Firebolt dealt damage')
     combat.damage(guards[0], 3)
     combat.hurt(p, p.hp)
-    check(p.respawn > 0 && guards[0].respawn > 0, 'Death')
+    check(p.downed && guards[0].respawn > 0, 'Death')
     step(428)
-    check(p.hp === p.maxHp && guards[0].hp === 3 && p.root.visible, 'Respawn')
+    check(p.fall === 1 && p.root.rotation.x < -1.5, 'Hero settled on ground')
+    check(!p.hp && p.downed && guards[0].hp === 3 && p.root.visible, 'Only dummies respawn')
+    const ally = players[1]
+    const other = navigator.getGamepads()[1]
+    const fallenX = p.x
+    Object.assign(ally, { x: p.x + 1, y: p.y, z: p.z, ground: true, attack: 0 })
+    other.buttons[2].pressed = true
+    const help = n => { for (let i = 0; i < n; i++) move(ally, other, 1 / 120) }
+    help(90)
+    check(p.downed && Math.abs(p.reviveProgress - 0.5) < 0.001, 'Hold to revive')
+    other.buttons[2].pressed = false
+    help(1)
+    check(!p.reviveProgress && !p.reviver && !ally.reviving, 'Interrupted revive')
+    other.buttons[2].pressed = true
+    help(179)
+    check(p.downed, 'Early revive')
+    help(2)
+    check(p.root.rotation.x === 0 && p.shadow.scale.z === 0.34, 'Revive restored upright pose')
+    check(!p.downed && p.hp === p.maxHp && p.invulnerable && p.x === fallenX && ally.attack <= 0, 'Revive in place')
+    other.buttons[2].pressed = false
+    help(1)
     check(
       players[1].kind === 'swordsman' && players[1].ultimateCD === 0,
       'Co-op independence',
     )
     reset()
-    const ally = players[1]
     Object.assign(ally, {
       x: 2,
       z: 0.6,
@@ -836,7 +855,6 @@ try {
     })
     const hp = ally.hp
     setClass(ally, 'archer')
-    const other = navigator.getGamepads()[1]
     other.buttons[3].pressed = true
     pad.buttons[3].pressed = true
     for (let i = 0; i < 168; i++) {
@@ -1139,7 +1157,7 @@ try {
     Object.assign(e, { x: 2, z: 0, timer: 0.3 })
     Object.assign(p, { x: 7.9, z: 0 })
     Object.assign(ally, { x: 2, z: 2 })
-    Object.assign(third, { x: 2, z: -1, respawn: 1 })
+    Object.assign(third, { x: 2, z: -1, downed: true })
     tick()
     if (e.z <= 0) throw Error('Did not chase nearest living player')
     ally.z = 9
@@ -1157,6 +1175,8 @@ try {
     advance(34)
     if (p.hp !== p.maxHp || !e.strike?.locked || e.strike.warning || e.limbs[1].position.z >= 0)
       throw Error('Missing Thumper punch windup')
+    p.z = 0.9
+    Object.assign(ally, { x: e.strike.x, z: -1.01 })
     advance(29)
     if (e.x < 3.6 || e.limbs[1].position.z < 0.9) throw Error('Missing punch dash')
     if (p.hp !== p.maxHp - 1 || defense.hp !== 20 || e.strike) throw Error('Player melee')
@@ -1184,6 +1204,18 @@ try {
         throw Error('Hit flash persisted')
     }
     checkFeedback()
+    Object.assign(e, { x: 2, z: 0, timer: 0 })
+    Object.assign(p, { x: 4, z: 0 })
+    Object.assign(ally, { x: 4, z: 2 })
+    advance(46)
+    ally.z = -0.9
+    advance(29)
+    if (p.hp !== p.maxHp - 2 || ally.hp !== ally.maxHp - 1)
+      throw Error('Thumper punch should hit both heroes within one unit')
+    combat.updateHero(ally, 0.5)
+    combat.updateHero(p, 0.5)
+    p.hp++
+    ally.z = 9
     Object.assign(p, { x: 7.1, z: 0 })
     Object.assign(e, { x: 1.04, z: 0, timer: 0 })
     advance(98)
@@ -1225,6 +1257,7 @@ try {
     tick()
     if (e.bodyOffset < 2.1 || Math.abs(e.body.position.y + 0.2 - e.bodyOffset) > 0.001)
       throw Error('Flyer body and collision height disagree')
+    third.x = -8 // Keep the downed teammate outside revive range during attacks.
     Object.assign(p, { x: 2.5, z: 0, angle: Math.PI / 2 })
     const pad = { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }
     function swing(jump) {
@@ -1349,10 +1382,67 @@ try {
       !defense.hp ||
       defense.wave !== 5 ||
       types.size !== 4 ||
-      seen.size < 50
+      seen.size !== 39
     )
       throw Error('Three-player wave sequence')
+    if (!document.querySelector('#wave').hidden) throw Error('Victory skipped slow motion')
   })
+  await page.waitForSelector('#wave strong:text("Sapling saved!")', { timeout: 5000 })
+  await page.evaluate(() => window.sim.setClass(window.sim.players[1], 'archer'))
+  for (const level of [2, 3]) {
+    await page.keyboard.press('Enter')
+    await page.waitForURL('**level=' + level)
+    await page.waitForFunction(() => window.sim?.defense.ready)
+    await page.evaluate(level => {
+      const { players, guards, defense, combat, scene } = window.sim
+      if (players.length !== 3 || players[1].kind !== 'archer') throw Error('Lost party')
+      const [p, ally, far] = players
+      Object.assign(p, { x: 3, z: 3 })
+      Object.assign(ally, { x: 3, z: 4 })
+      Object.assign(far, { x: 7, z: -5 })
+      defense.start()
+      const tick = () => { defense.step(1 / 60); combat.step(1 / 60) }
+      const seen = new Set()
+      const type = level === 2 ? 'M' : 'B'
+      let heavy
+      for (let i = 0; i < 300 && !heavy; i++) {
+        tick()
+        guards.forEach(e => seen.add(e))
+        heavy = guards.find(e => e.type === type)
+      }
+      if (!heavy) throw Error('New enemy failed to spawn')
+      Object.assign(heavy, { x: level === 2 ? -5 : 1.5, z: 3, timer: 0 })
+      for (const other of guards) if (other !== heavy) other.freeze = 8
+      for (let i = 0; i < 36; i++) tick()
+      if (level === 2) {
+        const shell = scene.getObjectByName('Mortar shell')
+        if (heavy.x !== -5 || !shell || shell.position.y < 4 || heavy.hp !== 3)
+          throw Error('Mortar launch or arc')
+        p.z = 0
+        combat.damage(heavy, 3)
+        for (let i = 0; i < 48; i++) tick()
+        if (shell.parent || p.hp !== p.maxHp || ally.hp !== ally.maxHp - 1)
+          throw Error('Mortar impact after launcher death or dodge')
+      } else {
+        if (heavy.hp !== 15 || !heavy.strike?.warning) throw Error('Tank health or windup')
+        combat.damage(heavy, 14)
+        for (let i = 0; i < 30; i++) tick()
+        if (heavy.hp !== 1 || p.hp !== p.maxHp - 2 || ally.hp !== ally.maxHp - 2)
+          throw Error('Tank slam')
+      }
+      for (let i = 0; i < 9000 && !defense.ended; i++) {
+        for (const e of guards) {
+          seen.add(e)
+          combat.damage(e, 15)
+        }
+        tick()
+      }
+      if (!defense.ended || defense.wave !== 5 || !defense.hp ||
+          seen.size !== (level === 2 ? 51 : 61)) throw Error('Waves ' + level + ': ' + seen.size)
+    }, level)
+    await page.waitForSelector('#wave strong', { timeout: 5000 })
+  }
+  console.log('Three-level progression, mortar and tank passed')
   await page.goto('http://127.0.0.1:5173/')
   await page.waitForFunction(() => window.sim?.defense.ready)
   await page.evaluate(() => {
@@ -1388,12 +1478,24 @@ try {
     window.sim.combat.damage(jumper, 1)
     advance(14)
     if (p.hp !== p.maxHp - 1 || ring.parent || jumper.strike) throw Error('Jumper landing')
+    p.invulnerable = 0
+    window.sim.combat.hurt(p, p.hp)
+    advance(1)
+    if (!defense.ended || !defense.hp || !p.downed) throw Error('Solo team defeat')
+    if (!document.querySelector('#wave').hidden) throw Error('Defeat skipped slow motion')
   })
+  await page.waitForFunction(() => {
+    const p = window.sim.players[0]
+    return p.fall > 0 && p.fall < 1 && document.querySelector('#wave').hidden
+  }, null, { timeout: 3000 })
+  await page.waitForSelector('#wave strong:text("Team down")', { timeout: 5000 })
+  if (await page.evaluate(() => window.sim.players[0].fall !== 1)) throw Error('Incomplete fall')
   await page.goto('http://127.0.0.1:5173/')
   await page.waitForFunction(() => window.sim?.defense.ready)
   await page.evaluate(() => {
     const { defense, combat, players } = window.sim
     players[0].x = 10
+    players[0].invulnerable = Infinity
     defense.start()
     for (let i = 0; i < 2400 && !defense.ended; i++) {
       defense.step(1 / 30)

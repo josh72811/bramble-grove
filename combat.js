@@ -110,7 +110,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     p.cast = null
   }
   function hurt(p, amount) {
-    if (p.evade || p.respawn || p.invulnerable > 0 || !p.hp || amount <= 0) return
+    if (p.evade || p.downed || p.invulnerable > 0 || !p.hp || amount <= 0) return
     p.hp = max(0, p.hp - amount)
     p.shieldImpact = false
     p.reaction = 0.54
@@ -124,13 +124,36 @@ export function createCombat(scene, guards, tone, burst, floor) {
     cancelDraw(p)
     endRapid(p)
     p.aimHold = 0
-    p.respawn = 2.5
+    stopRevive(p)
+    p.downed = true
     p.attack = p.chain = p.buffer = p.jump = 0
-    p.root.visible = p.shadow.visible = false
-    p.label.hidden = true
+    p.vx = p.vy = p.vz = p.reaction = 0
+    p.ground = true
+    p.fallHeight = max(0, p.y - floor(p.x, p.z))
+    p.y = floor(p.x, p.z)
+    p.fall = 0
+    p.root.rotation.set(0, p.angle, 0, 'YXZ')
+    p.root.position.set(p.x, p.y + p.fallHeight, p.z)
+    p.pose(p, 0, 0, false, 0)
+    p.shadow.position.set(p.x, p.y + 0.017, p.z)
     burst(p.x, p.y + 1, p.z, 0xf85439)
   }
   function updateHero(p, dt) {
+    if (p.downed && p.fall < 1) {
+      const t = p.fall = min(1, p.fall + dt / 0.51)
+      const smooth = T.MathUtils.smoothstep
+      // The hips sink first. Slide the heels forward as the shoulders hit.
+      const drop = smooth(t, 0.12, 0.74)
+      const bounce = sin(Math.PI * smooth(t, 0.74, 1))
+      const pitch = 1.57 * drop ** 1.55 - 0.09 * bounce
+      const slide = 0.94 * smooth(t, 0.28, 0.84)
+      const height = p.fallHeight * (1 - drop) + 0.36 * sin(pitch) +
+        0.085 * bounce + 0.065 * sin(Math.PI * smooth(t, 0, 0.29))
+      p.root.rotation.x = -pitch
+      p.root.position.set(p.x + sin(p.angle) * slide, p.y + height, p.z + Math.cos(p.angle) * slide)
+      p.shadow.rotation.y = p.angle
+      p.shadow.scale.z = 0.34 + 0.68 * drop
+    }
     p.hurtTime = max(0, (p.hurtTime ?? 0) - dt)
     const pool = classes[p.kind].resource
     if (pool) p.energy = min(pool.max, p.energy + dt * pool.regen)
@@ -143,29 +166,34 @@ export function createCombat(scene, guards, tone, burst, floor) {
     p.invulnerable = max(0, p.invulnerable - dt)
     p.specialCD = max(0, p.specialCD - dt)
     p.ultimateCD = max(0, p.ultimateCD - dt)
-    if (!p.respawn) return
-    p.respawn = max(0, p.respawn - dt)
-    if (p.respawn) return
-    Object.assign(p, {
-      hp: p.maxHp,
-      invulnerable: 1.3,
-      x: p.startX,
-      z: p.startZ,
-      y: 0.03,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      ground: true,
-      shieldImpact: false,
-      reaction: 0,
-    })
-    p.root.visible = p.shadow.visible = true
-    p.label.hidden = false
-    burst(p.x, 0.4, p.z, 0x7affa2)
+  }
+
+  function stopRevive(helper) {
+    if (!helper.reviving) return
+    helper.reviving.reviver = null
+    helper.reviving.reviveProgress = 0
+    helper.reviving = null
+  }
+
+  function advanceRevive(helper, target, dt) {
+    helper.reviving = target
+    target.reviver = helper
+    target.reviveProgress += dt / 1.5
+    if (target.reviveProgress < 1 - 1e-9) return
+    stopRevive(helper)
+    target.downed = false
+    target.hp = target.maxHp
+    target.invulnerable = 1.3
+    target.root.rotation.set(0, target.angle, 0, 'XYZ')
+    target.shadow.rotation.y = 0
+    target.shadow.scale.z = 0.34
+    target.root.position.set(target.x, target.y, target.z)
+    burst(target.x, target.y + 0.4, target.z, 0x7affa2)
+    tone(440, 0.32, 0.09, 880)
   }
 
   function startCast(p, type) {
-    if (p.evade || p.cast || p.attack > 0 || !p.ground || p.respawn || p[type + 'CD'] > 0)
+    if (p.evade || p.cast || p.attack > 0 || !p.ground || p.downed || p[type + 'CD'] > 0)
       return false
     const kit = classes[p.kind]
     const spec = kit.casts[type]
@@ -682,6 +710,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
     dashContact,
     hurt,
     updateHero,
+    advanceRevive,
+    stopRevive,
     drawBow,
     aimBow,
     cancelDraw,

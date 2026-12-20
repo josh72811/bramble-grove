@@ -598,7 +598,9 @@ export function createSwordsman(root, color, variant = null) {
     takeoff = -10,
     lean = 0
   return function pose(player, run, progress, attacking, time) {
-    const flash = T.MathUtils.smoothstep(player.hurtTime ?? 0, 0.19, 0.38)
+    const flash = player.downed
+      ? 0.72 * (1 - smooth(player.fall, 0, 0.32))
+      : smooth(player.hurtTime ?? 0, 0.19, 0.38)
     hurtPaint.emissive.setRGB(2.2 * flash, 0.075 * flash, 0.025 * flash)
     hurtMetal.emissive.copy(hurtPaint.emissive)
     const {
@@ -1085,6 +1087,34 @@ export function createSwordsman(root, color, variant = null) {
       0.049 * beat + 0.094 * lean + 0.027 * breath,
     )
     if (wind) head.rotation.x += wind * (0.085 + 0.12 * slam)
+    if (player.downed) {
+      const t = player.fall
+      const flinch = sin(PI * smooth(t, 0, 0.39))
+      const buckle = sin(PI * smooth(t, 0.09, 0.72))
+      const land = smooth(t, 0.48, 0.77)
+      const settle = sin(PI * smooth(t, 0.74, 1))
+      body.position.set(0, -0.17 * buckle, 0)
+      body.rotation.set(0, 0, 0)
+      torso.rotation.set(-0.29 * flinch + 0.15 * land, 0.12 * buckle, -0.08 * flinch)
+      head.rotation.set(-0.21 - 0.31 * flinch + 0.34 * buckle + 0.09 * settle,
+        0.33 * land, 0.12 * buckle - 0.13 * land)
+      for (const eye of eyes) eye.scale.y = 1 - 0.95 * smooth(t, 0.02, 0.18)
+      for (let i = 0; i < 2; i++) {
+        const side = i ? 1 : -1
+        const kick = sin(PI * smooth(t, 0.32 + i * 0.09, 0.92 + i * 0.08))
+        legs[i].rotation.set(-0.23 - 0.8 * buckle - (i ? 0.32 : 0.61) * kick + (i ? 0.26 : -0.19) * land,
+          side * 0.25, side * (0.07 + 0.21 * land))
+        knees[i].rotation.x = 0.51 + 1.04 * buckle + 0.32 * kick - (i ? 0.34 : -0.31) * land
+        ankles[i].rotation.x = -0.24 - 0.24 * buckle + 0.32 * land
+        arms[i].rotation.set(-0.33 - 0.62 * flinch + 0.48 * land - 0.26 * settle,
+          0, side * (0.32 + 0.56 * buckle + (i ? 0.46 : 0.71) * land))
+        elbows[i].rotation.x = -0.52 - 0.48 * flinch + 0.29 * land
+      }
+      // Keep the blade out beside the shoulder as the wrist relaxes.
+      sword.quaternion.copy(torso.quaternion).multiply(arms[0].quaternion)
+        .multiply(elbows[0].quaternion).invert()
+        .multiply(target.setFromEuler(angles.set(-0.34, -0.68 - 0.96 * land, 0, 'YXZ')))
+    }
     animateVariant?.({ player, run, progress, swing: attacking, time })
     for (const tail of tails)
       tail(

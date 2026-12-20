@@ -2,11 +2,25 @@
 
 const { sin, cos, hypot, atan2, PI } = Math
 // Radius samples around the shoreline, clockwise from east in map coordinates.
-const coast = [
+const params = new URLSearchParams(location.search)
+export const level = params.has('practice') ? 1 : ({ 2: 2, 3: 3 }[Number(params.get('level'))] || 1)
+export const maps = [
+  { name: 'Elder Sapling', water: 0x23c8c4, ground: 0x87c83c, moss: 0x629c28 },
+  { name: 'Amber Orchard', water: 0x348e9e, ground: 0xe5aa4f, moss: 0xba5e31 },
+  { name: 'Frostfall Ridge', water: 0x47629d, ground: 0xb4dcec, moss: 0x6697c4 },
+]
+export const map = maps[level - 1]
+const meadow = [
   0.84, 0.93, 1.18, 1.14, 0.96, 0.88, 0.94, 1.02, 1, 0.99, 1.02, 1.04, 0.91,
   0.93, 1, 1.03, 1.04, 1, 1.02, 1.05, 1.02, 1.06, 1, 0.88, 0.81, 0.94, 1, 1.02,
   1.02, 1.03, 0.98, 0.91,
 ]
+const coast = level === 1 ? meadow : meadow.map((_, i) => {
+  const a = i * PI / 16
+  return level === 2
+    ? 0.99 + 0.15 * cos(4 * a + 0.5) + 0.05 * sin(3 * a)
+    : 0.91 - 0.12 * cos(6 * a) - 0.07 * cos(2 * a) + 0.035 * sin(9 * a)
+})
 const turn = (2 * PI) / coast.length
 export function rimPoint(angle, scale = 1) {
   const t = (angle / turn + coast.length) % coast.length
@@ -42,7 +56,7 @@ export function buildIsland({
   })
   outline.closePath()
   const top = new T.ShapeGeometry(outline).rotateX(-PI / 2)
-  mesh(land, top, 0x87c83c, 0, 0, 0)
+  mesh(land, top, map.ground, 0, 0, 0)
   function band(y, bottom, a, b, color) {
     const vertices = []
     for (let i = 0; i < coast.length; i++) {
@@ -59,50 +73,89 @@ export function buildIsland({
     geometry.computeVertexNormals()
     mesh(land, geometry, color, 0, 0, 0)
   }
-  band(0, -0.27, 1, 1.004, 0x629c28)
-  band(-0.27, -0.8, 1.004, 0.99, 0xaa6436)
+  band(0, -0.27, 1, 1.004, map.moss)
+  band(-0.27, -0.8, 1.004, 0.99, level === 3 ? 0x96c9ec : 0xaa6436)
   band(-0.8, -1.95, 0.99, 0.94, 0x768985)
   band(-1.95, -3.2, 0.94, 0.79, 0x899696)
-  for (const [i, size] of [
-    [17, 0.59],
-    [20, 0.78],
-    [21, 0.52],
-    [23, 0.63],
-    [26, 0.75],
-    [27, 0.5],
-    [30, 0.65],
-    [2, 0.54],
-    [12, 0.48],
-  ]) {
-    const p = rimPoint(i * turn, 0.94)
-    tree(p.x, p.z, size)
-  }
-  for (const i of [
-    1.5, 2.7, 3, 6.5, 10, 10.35, 13, 14.6, 15, 18, 18.5, 19, 22, 25.5, 29, 30.5,
-  ]) {
-    const p = rimPoint(i * turn, 0.94)
-    rock(p.x, p.z, 0.48 + 0.38 * Math.abs(sin(i * 5)))
-  }
-  for (const i of [
-    1.15, 2.28, 3.35, 6.32, 9.8, 12.48, 14.1, 15.45, 16.65, 18.95, 20.52, 22.7,
-    25.95, 27.55, 29.7,
-  ]) {
-    const p = rimPoint(i * turn, 0.916)
-    for (let j = -1; j <= 1; j++) {
-      ball(
-        land,
-        j === 0 ? 0x249344 : 0x65bd36,
-        p.x + j * 0.39,
-        0.23,
-        p.z + 0.15 * cos(i + j),
-        0.46,
-        j === 0 ? 0.5 : 0.33,
-        0.46,
-      )
+  if (level > 1) {
+    // Broken stepping-stone paths radiate from the sapling into the approaches.
+    const paths = level === 2 ? [0, 8, 16, 24] : [3, 13, 19, 29]
+    for (const i of paths) {
+      for (let j = 0; j < 8; j++) {
+        const a = i * turn + 0.12 * sin(j * 0.8)
+        const p = rimPoint(a, 0.18 + j * 0.087)
+        const slab = cone(land, level === 2 ? 0xf5c572 : 0x8abddc,
+          p.x, 0.003, p.z, 0.53, 0.55, 0.018, 7)
+        slab.scale.x = 1.35
+        slab.rotation.y = j * 0.61
+      }
     }
-    cone(land, 0xffefbd, p.x, 0.18, p.z + 0.54, 0.085, 0.14, 0.36)
-    ball(land, 0xf34221, p.x, 0.38, p.z + 0.54, 0.31, 0.22, 0.31)
-    ball(land, 0xffefbd, p.x + 0.07, 0.56, p.z + 0.58, 0.075, 0.038, 0.075)
+    const groves = level === 2 ? [2, 5, 11, 14, 18, 19, 22, 26, 28, 30]
+      : [1, 6, 10, 15, 17, 20, 21, 24, 27, 31]
+    for (const i of groves) {
+      const p = rimPoint(i * turn, 0.92)
+      tree(p.x, p.z, i < 16 ? 0.46 : 0.79 + 0.12 * sin(i))
+    }
+    for (const i of level === 2 ? [1, 4, 7, 10, 13, 17, 21, 23, 27, 31]
+      : [0, 5, 9, 11, 14, 16, 18, 22, 25, 28, 30]) {
+      const p = rimPoint(i * turn, 0.92)
+      rock(p.x, p.z, 0.69)
+      if (level === 3) {
+        for (let j = -1; j <= 1; j++) {
+          const crystal = cone(land, j ? 0x65bfed : 0xdafaff, p.x + j * 0.29,
+            0.61, p.z, 0, 0.29, j ? 1.45 : 2.4, 5)
+          crystal.rotation.z = -j * 0.36
+        }
+      } else {
+        for (let j = 0; j < 3; j++) {
+          const x = p.x + 0.48 + j * 0.28, z = p.z + 0.26 * sin(j * 2)
+          ball(land, 0xf36b10, x, 0.22, z, 0.26, 0.23, 0.26)
+          cone(land, bark, x, 0.47, z, 0.045, 0.063, 0.14)
+        }
+      }
+    }
+  } else {
+    for (const [i, size] of [
+      [17, 0.59],
+      [20, 0.78],
+      [21, 0.52],
+      [23, 0.63],
+      [26, 0.75],
+      [27, 0.5],
+      [30, 0.65],
+      [2, 0.54],
+      [12, 0.48],
+    ]) {
+      const p = rimPoint(i * turn, 0.94)
+      tree(p.x, p.z, size)
+    }
+    for (const i of [
+      1.5, 2.7, 3, 6.5, 10, 10.35, 13, 14.6, 15, 18, 18.5, 19, 22, 25.5, 29, 30.5,
+    ]) {
+      const p = rimPoint(i * turn, 0.94)
+      rock(p.x, p.z, 0.48 + 0.38 * Math.abs(sin(i * 5)))
+    }
+    for (const i of [
+      1.15, 2.28, 3.35, 6.32, 9.8, 12.48, 14.1, 15.45, 16.65, 18.95, 20.52, 22.7,
+      25.95, 27.55, 29.7,
+    ]) {
+      const p = rimPoint(i * turn, 0.916)
+      for (let j = -1; j <= 1; j++) {
+        ball(
+          land,
+          j === 0 ? 0x249344 : 0x65bd36,
+          p.x + j * 0.39,
+          0.23,
+          p.z + 0.15 * cos(i + j),
+          0.46,
+          j === 0 ? 0.5 : 0.33,
+          0.46,
+        )
+      }
+      cone(land, 0xffefbd, p.x, 0.18, p.z + 0.54, 0.085, 0.14, 0.36)
+      ball(land, 0xf34221, p.x, 0.38, p.z + 0.54, 0.31, 0.22, 0.31)
+      ball(land, 0xffefbd, p.x + 0.07, 0.56, p.z + 0.58, 0.075, 0.038, 0.075)
+    }
   }
   block(0, 0, 0.56)
   ball(land, 0x629c28, 0, 0.03, 0, 1.05, 0.14, 0.88)

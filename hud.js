@@ -139,12 +139,12 @@ function playerCard(index, color, open) {
     const hp = Math.max(0, Math.ceil(p.hp))
     card.toggleAttribute('data-hurt', p.hurtTime > 0)
     const label =
-      p.respawn > 0
-        ? 'Revive ' + Math.ceil(p.respawn) + 's'
+      p.downed
+        ? p.reviver ? 'Reviving ' + Math.floor(p.reviveProgress * 100) + '%' : 'Down'
         : hp + ' / ' + p.maxHp + ' HP'
     if (label !== health.textContent) {
       health.textContent = label
-      health.style.setProperty('--amount', Math.min(1, hp / p.maxHp))
+      health.style.setProperty('--amount', p.downed ? p.reviveProgress : Math.min(1, hp / p.maxHp))
     }
     if (meter) {
       const pool = classes[kind].resource

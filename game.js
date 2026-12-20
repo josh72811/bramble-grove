@@ -1,5 +1,5 @@
-import { buildIsland, fraction } from './island.js'
-import { createDefense } from './defense.js'
+import { buildIsland, fraction, level, map } from './island.js'
+import { createDefense, showResult } from './defense.js'
 import { attackRange } from './swordsman.js'
 import { createHero } from './heroes.js'
 import { createHud } from './hud.js'
@@ -99,7 +99,7 @@ const obstacles = [],
 function block(x, z, r) {
   obstacles.push({ x, z, r })
 }
-box(land, 0x23c8c4, 0, practice ? -1.25 : -5, 0, 120, 0.35, 120)
+box(land, map.water, 0, practice ? -1.25 : -5, 0, 120, 0.35, 120)
 for (let i = 0; i < 450; i++) {
   let x = rand() * 46 - 23,
     z = rand() * 37 - 18
@@ -166,10 +166,20 @@ function tree(x, z, s) {
     t.rotation.y = a * 1.047
     ball(t, wood, 0, 0.22, 0.39, 0.21, 0.2, 0.45).rotation.x = 0.36
   }
+  if (level === 3) {
+    for (let i = 0; i < 3; i++) {
+      const radius = 1.55 - i * 0.34
+      cone(g, 0x18566a, 0, 1.9 + i * 0.94, 0, 0, radius, 2.45, 9)
+      cone(g, 0xe3f7ff, 0, 2.18 + i * 0.94, 0, 0, radius * 0.89, 2.24, 9)
+    }
+    return
+  }
   let palette =
     rand() < 0.48
       ? [0x11704a, 0x249344, 0x65bd36]
       : [0x095f52, 0x10895b, 0x35ad57]
+  if (level === 2) palette = rand() < 0.5
+    ? [0xb43321, 0xe45d1c, 0xff9c24] : [0xd6741d, 0xffaf17, 0xffdf5c]
   for (let j = 0; j < 3; j++) {
     let r = 1.49 - j * 0.31
     ball(g, palette[j], 0, 2.02 + j * 0.74, 0, r, 0.91, r)
@@ -200,7 +210,7 @@ function rock(x, z, s) {
   )
   o.scale.y = 0.84
   o.rotation.y = rand() * 6
-  ball(land, 0x73b533, x, 0.88 * s, z, 0.74 * s, 0.17 * s, 0.6 * s)
+  ball(land, level === 3 ? 0xf5fcff : level === 2 ? 0xe99b25 : 0x73b533, x, 0.88 * s, z, 0.74 * s, 0.17 * s, 0.6 * s)
 }
 if (practice) {
   for (let i = -11; i <= 11; i += 2.2)
@@ -296,7 +306,9 @@ for (let i = 0; i < (practice ? 530 : 300); i++) {
     for (let j = -1; j <= 1; j++) {
       let blade = cone(
         g,
-        i % 2 ? 0x5da72b : 0xb7dd36,
+        level === 3 ? (i % 2 ? 0x66aacb : 0xe7ffff)
+          : level === 2 ? (i % 2 ? 0xc56628 : 0xf6d055)
+          : i % 2 ? 0x5da72b : 0xb7dd36,
         j * 0.095,
         0.095,
         0,
@@ -541,9 +553,10 @@ function spawn(id) {
     maxHp: classes.swordsman.hp,
     startX,
     startZ,
+    reviveProgress: 0,
     specialCD: 0,
     ultimateCD: 0,
-    respawn: 0,
+    downed: false,
     invulnerable: 0,
     shake: 0,
     cast: null,
@@ -598,7 +611,7 @@ if (keyboardTest) {
     }
   }
   for (const row of table.rows) row.deleteCell(2)
-  $('#keyboard-test').href = practice ? '?practice' : '/'
+  $('#keyboard-test').href = practice ? '?practice' : '?level=' + level
   $('#keyboard-test').textContent = 'Restart with standard controls'
 }
 if (!keyboardTest && practice)
@@ -606,7 +619,7 @@ if (!keyboardTest && practice)
 $('#switch-map').href = practice
   ? keyboardTest
     ? '?keyboard-test'
-    : '/'
+    : './'
   : keyboardTest
     ? '?practice&keyboard-test'
     : '?practice'
@@ -617,6 +630,7 @@ const combat = createCombat(scene, guards, tone, burst, floor)
 const hud = createHud(players, colors, setClass)
 function setClass(p, kind) {
   if (!classes[kind] || p.kind === kind) return
+  combat.stopRevive(p)
   combat.endCast(p)
   combat.cancelDraw(p)
   combat.endRapid(p)
@@ -665,6 +679,19 @@ const keys = new Set(),
 let sound,
   time = 0,
   count = 0
+const finishDuration = 1.25
+let finishTime = 0
+let practiceEnded = false
+if (!practice && sessionStorage.getItem('groveParty')) {
+  const party = JSON.parse(sessionStorage.getItem('groveParty'))
+  sessionStorage.removeItem('groveParty')
+  for (const [i, member] of party.entries()) {
+    if (!players[i]) spawn(member.id)
+    players[i].id = member.id
+    setClass(players[i], member.kind)
+  }
+}
+const gameEnded = () => practiceEnded || defense?.ended
 const defense = practice
   ? null
   : createDefense({
@@ -738,8 +765,8 @@ dialog.oncancel = (e) => {
 }
 window.onkeydown = (e) => {
   if (e.repeat) return
-  if (defense?.ended) {
-    if (e.code === 'Enter') location.reload()
+  if (gameEnded()) {
+    if (finishTime >= finishDuration && e.code === 'Enter') $('#wave button')?.click()
     return
   }
   audio()
@@ -848,8 +875,8 @@ function pads() {
       }
       continue
     }
-    if (defense?.ended) {
-      if (input.ok && !last.ok && players[0].id === g.index) location.reload()
+    if (gameEnded()) {
+      if (finishTime >= finishDuration && input.ok && !last.ok && players[0].id === g.index) $('#wave button')?.click()
       continue
     }
     if (players[0].id === g.index && menu) pause()
@@ -971,7 +998,7 @@ function updateArchery(dt) {
       shot.remaining = 0
     else
       for (const p of players) {
-        if (p.evade || p.respawn || p.invulnerable > 0 || p.y > tip.y) continue
+        if (p.evade || p.downed || p.invulnerable > 0 || p.y > tip.y) continue
         const dx = tip.x - p.x,
           dz = tip.z - p.z
         const distance = hypot(dx, dz)
@@ -987,7 +1014,7 @@ function updateArchery(dt) {
     target
   for (const p of players) {
     const d = hypot(p.x - archer.x, p.z - archer.z)
-    if (!p.respawn && d < distance) {
+    if (!p.downed && d < distance) {
       distance = d
       target = p
     }
@@ -1085,9 +1112,24 @@ function advanceEvade(p, spec, dt) {
   if (action.progress >= 1) p.evade = null
 }
 
+function reviveTarget(p) {
+  if (!p.ground || p.evade || p.cast || p.attack > 0) return
+  let closest, range = 1.5
+  for (const ally of players) {
+    if (!ally.downed || (ally.reviver && ally.reviver !== p)) continue
+    const distance = hypot(ally.x - p.x, ally.y - p.y, ally.z - p.z)
+    if (ally === p.reviving && distance <= 1.5) return ally
+    if (distance > range) continue
+    closest = ally
+    range = distance
+  }
+  return closest
+}
+
 function move(p, g, dt, renderPose = true) {
   combat.updateHero(p, dt)
-  if (p.respawn) {
+  if (p.downed) {
+    if (renderPose) p.pose(p, 0, 0, false, 0)
     p.queued = null
     return
   }
@@ -1114,13 +1156,34 @@ function move(p, g, dt, renderPose = true) {
   }
   x = (x / (l || 1)) * power
   z = (z / (l || 1)) * power
+  const reviveHeld = key('attack') || pressed(g, 2) || (p.kind === 'archer' && pressed(g, 7))
+  if (!reviveHeld) p.waitForRelease = false
+  const target = reviveHeld && !p.waitForRelease && reviveTarget(p)
+  if (p.reviving && p.reviving !== target) combat.stopRevive(p)
+  if (target) {
+    combat.cancelDraw(p)
+    p.stickConsumed = true
+    p.prevX = true
+    p.queued = null
+    p.vx = p.vz = p.jump = p.buffer = p.chain = 0
+    p.angle = Math.atan2(target.x - p.x, target.z - p.z)
+    p.reaction = max(0, p.reaction - dt)
+    if (renderPose) {
+      p.root.position.set(p.x, p.y, p.z)
+      p.root.rotation.y = p.angle
+      p.pose(p, 0, 0, false, time)
+    }
+    combat.advanceRevive(p, target, dt)
+    if (!target.downed) p.waitForRelease = true
+    return
+  }
   // Separate engage and release thresholds prevent drift from starting a draw.
   const rx = g?.axes[2] || 0, rz = g?.axes[3] || 0
   const tilt = hypot(rx, rz)
   const wasAiming = p.stickAim
   p.stickAim = p.kind === 'archer' && tilt >= (wasAiming ? 0.22 : 0.34)
   const wasTrigger = p.bowTrigger
-  p.bowTrigger = p.kind === 'archer' && pressed(g, 7)
+  p.bowTrigger = p.kind === 'archer' && !p.waitForRelease && pressed(g, 7)
   // Steering a trigger shot or fan must not fire a second shot on stick release.
   const stickReleased = wasAiming && !p.stickAim && !!g && !p.stickConsumed && !p.bowTrigger
   if (!p.stickAim) p.stickConsumed = false
@@ -1136,7 +1199,7 @@ function move(p, g, dt, renderPose = true) {
     }
   }
   const a = pressed(g, 0) || key('jump'),
-    attack = key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2)),
+    attack = !p.waitForRelease && (key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2))),
     defend = pressed(g, 1) || key('guard'),
     dodge = defend && !p.prevDefend && kit.evade
   p.prevDefend = defend
@@ -1389,20 +1452,43 @@ function frame(now) {
   last = now
   const all = pads()
   if (hud.picking) keys.clear()
-  if (dialog.open || hud.picking || defense?.ended) players.forEach(combat.cancelDraw)
-  if (!dialog.open && !hud.picking && !defense?.ended) {
+  const finishing = gameEnded()
+  if (finishing && defense?.hp === 0) finishTime = finishDuration
+  if (dialog.open || hud.picking || finishing) players.forEach(combat.cancelDraw)
+  if (!dialog.open && !hud.picking && (!finishing || finishTime < finishDuration)) {
+    if (finishing) keys.clear()
+    // Start on the final kill even if a Spitter shot still has to resolve.
+    if (finishTime < finishDuration && (finishing || defense?.finalWaveCleared)) {
+      const elapsed = min(dt, finishDuration - finishTime)
+      finishTime += elapsed
+      const progress = finishTime / finishDuration
+      // Leave enough simulation time for the full collapse before freezing.
+      const wipe = finishing && players.every(p => p.downed)
+      dt = elapsed * (wipe ? 0.6 - 0.34 * progress : 0.32 - 0.2 * progress)
+    }
     time += dt
     for (let n = 0; n < 3; n++) {
       for (let p of players)
         move(
           p,
-          all.find((g) => g.index === p.id),
+          finishing ? null : all.find((g) => g.index === p.id),
           dt / 3,
           n === 2,
         )
+      if (finishing) {
+        // Let winning projectiles travel, but never deal more damage after a wipe.
+        if (defense && !guards.length) combat.step(dt / 3)
+        continue
+      }
       if (practice) updateArchery(dt / 3)
       else defense.step(dt / 3)
       combat.step(dt / 3)
+      if (practice && players.every(p => p.downed)) practiceEnded = true
+      if (gameEnded()) {
+        // A lingering projectile can still wipe the party after the last kill.
+        if (players.every(p => p.downed)) finishTime = 0
+        break
+      }
     }
     crystals.forEach(({ o, y }, i) => {
       o.position.y = y + 0.79 + 0.105 * sin(time * 3 + i)
@@ -1422,7 +1508,7 @@ function frame(now) {
     }
     const subjects = practice
       ? players
-      : [{ x: 0, z: 0 }, ...players.filter((p) => !p.respawn)]
+      : [{ x: 0, z: 0 }, ...players]
     const focus = [...subjects]
     for (const p of players) {
       if (p.cast?.marker && p.cast.area.aimSpeed) focus.push(p.cast.area)
@@ -1469,10 +1555,13 @@ function frame(now) {
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     for (let p of players) {
+      if (p.downed && !gameEnded()) {
+        p.label.dataset.revive = p.reviver ? 'Reviving ' + Math.floor(p.reviveProgress * 100) + '%' : 'Hold Attack'
+      } else delete p.label.dataset.revive
       p.label.toggleAttribute('data-rapid', !!p.rapid)
       let v = new T.Vector3(
         p.x,
-        p.y + (p.kind === 'wizard' ? 3.44 : 2.8),
+        p.y + (p.downed ? 1.25 : p.kind === 'wizard' ? 3.44 : 2.8),
         p.z,
       ).project(cam)
       p.label.style.left = ((1 + v.x) * innerWidth) / 2 + 'px'
@@ -1488,6 +1577,15 @@ function frame(now) {
     defense?.draw()
     combat.draw(dt, cam)
     renderer.render(scene, cam)
+    if (gameEnded() && finishTime >= finishDuration && defense?.hp !== 0) {
+      if (defense) defense.revealResult()
+      else {
+        const banner = document.createElement('section')
+        banner.id = 'wave'
+        document.body.append(banner)
+        showResult(banner, 'Team down')
+      }
+    }
   }
   hud.update()
   requestAnimationFrame(frame)

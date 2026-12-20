@@ -460,6 +460,19 @@
         -webkit-text-stroke: 3px #19362d;
         paint-order: stroke;
       }
+      .marker[data-revive] {
+        text-align: center;
+        padding: 4px 8px 0;
+        border-radius: 8px;
+        background: #132c29e8;
+        color: var(--c);
+      }
+      .marker[data-revive]::before {
+        content: '+ ' attr(data-revive);
+        display: block;
+        color: #a3ffc4;
+        font-size: 13px;
+      }
       .marker[data-rapid]::before {
         content: 'RAPID FIRE';
         position: absolute;

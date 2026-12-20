@@ -156,6 +156,28 @@
 #wave button:hover {
   background: #fff7c9;
 }
+#wave nav {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+#wave nav button {
+  width: 36px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  background: #31564f;
+  color: white;
+}
+#wave nav button:disabled {
+  background: #ffdc76;
+  color: #163931;
+  cursor: default;
+}
+#wave nav button:hover:not(:disabled) {
+  background: #497a6c;
+}
 #wave a {
   display: block;
   color: #fff9db;

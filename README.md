@@ -10,19 +10,39 @@ After committing your changes on `main`, run `npm run deploy`. This pushes local
 
 The [live game](https://josh72811.github.io/bramble-grove/) updates when the workflow finishes.
 
-## Elder Sapling
+## Three levels
+
+Pick a level with the numbered buttons or play through all three in order. After a victory, press Enter or P1 A to continue. The party keeps its heroes and starts each new map with full health and fresh cooldowns. A defeat lets you retry the current level.
+
+| Level | Solo enemies across five waves | New threats |
+| --- | ---: | --- |
+| 1. Elder Sapling | 28 | Thumpers, Jumpers, Spitters and Swoops |
+| 2. Amber Orchard | 37 | Mortars lob shells from the edge of the orchard |
+| 3. Frostfall Ridge | 44 | Armored tanks advance alongside mortar crews |
+
+Mortars target the nearest living hero within 13 units, otherwise they commit to the sapling. Shells land after 1.35 seconds and hit everyone within 1.85 units of the marked point. Killing the launcher won't stop a shell in flight.
+
+Tanks have 15 HP. When both fists go up, move outside the 2.35-unit circle or evade. The slam deals 2 damage to heroes and 1 to the sapling.
+
+## Defending the sapling
 
 The island opens with the group assembled. Choose classes, then press Enter or P1 A to begin. Keep the sapling alive through five waves. Thumpers close in from the rim, Spitters fire from range, and Swoops fly in from beyond the camera. Purple arrows point to enemies outside the view.
 
 Swoops hover above ground attacks. Jump into sword or Firebolt range. Quick Shot adjusts its elevation automatically when lined up with a Swoop.
 
-Thumpers pull back one fist before a short dash punch with a reach of 2.5 units. Watch their fist and sidestep the punch. Jumpers appear from wave two and look like larger Thumpers without fists. They hop toward players and charge a leaping slam within 5 units. Swoops climb and spread their wings before diving. Jumpers and Swoops aim ahead of runners. When the red circle's rim turns gold, the landing spot is fixed. Change direction, jump, or evade before impact. Enemies finish attacks through ordinary hits. Stuns, freezes, knockups and defeat interrupt them.
+Thumpers pull back one fist before a short dash punch with a reach of 2.5 units. The punch hits every vulnerable hero within 1 unit of the impact point. Watch the fist and dodge clear. Jumpers appear from wave two and look like larger Thumpers without fists. They hop toward players and charge a leaping slam within 5 units. Swoops climb and spread their wings before diving. Jumpers and Swoops aim ahead of runners. When the red circle's rim turns gold, the landing spot is fixed. Change direction, jump, or evade before impact. Enemies finish attacks through ordinary hits. Stuns, freezes, knockups and defeat interrupt them.
 
-Thumpers, Jumpers, Spitters and training dummies have 3 HP. Swoops have 1 HP. Enemy hits deal 1 damage to heroes or the 20 HP sapling. The sapling meter shows its remaining percentage.
+Thumpers, Jumpers, Spitters, Mortars and training dummies have 3 HP. Swoops have 1 HP. Apart from tank slams against heroes, enemy hits deal 1 damage to heroes or the 20 HP sapling. The sapling meter shows its remaining percentage.
 
 Spitters fire a bright pink orb every 1.85 seconds while in range. Each orb travels at 6.5 units per second. When an enemy hits a hero, the hero and their health card flash red, and a negative number shows the HP lost.
 
-Enemies pursue the closest living hero within six units. With nobody in range, they approach the sapling. Once they strike it or fire at it, they stay focused on it for the rest of their lives. Interrupt attackers with Shield Dash or defeat enemies before they reach the center. Heroes revive after 2.5 seconds. The sapling takes permanent damage for the run.
+Mobile enemies pursue the closest living hero within six units. With nobody in range, they approach the sapling. Once they strike it or fire at it, they stay focused on it for the rest of their lives. Interrupt attackers with Shield Dash or defeat enemies before they reach the center. The sapling takes permanent damage for the run.
+
+Stand within 1.5 units of a fallen teammate and hold Attack (J, controller X, or Archer RT) for 1.5 seconds to revive them at full health. Releasing early resets progress. Heroes never respawn automatically. If everyone falls, including in solo play, the run ends.
+
+The last kill of wave five and a full party defeat trigger a 1.25-second slow-motion finish. Spitter and mortar shots already in flight can still hit before victory is confirmed.
+
+Each extra player adds about 20% of the solo enemy count per wave, rounded to the nearest enemy.
 
 The shared camera follows living players and the sapling. Enemy counts scale with the party at the start of each wave. Press Enter or P1 A after victory or defeat to restart. The pause menu switches between defense and the [training grounds](http://127.0.0.1:5173/?practice).
 
@@ -91,13 +111,13 @@ Start on the ground between attacks. Hold the swordsman skill for about 0.62 sec
 | Archer | 12 | Quick Shot deals 1, or 3 on perfect release | Arrow Fan fires seven arrows for 3 each | Rapid Fire auto-aims 1-damage shots for five seconds |
 | Wizard | 11 | Firebolt deals 2 on contact and 1 to nearby enemies, fading after 7.5 units | Frost Nova deals 2 and freezes for 2.5 seconds | Starfall deals 3 and launches enemies |
 
-Titan Smash starts its cooldown at impact. Oakbreaker starts its cooldown when the spin begins. Other skills and ultimates start their timers on activation. Class switching preserves your health percentage and each class's cooldowns. Allies cannot hurt each other. Floating numbers show damage, with gold for heavy hits and red for damage to your hero. Defeated heroes return after 2.5 seconds and defeated dummies reset after 3.5 seconds.
+Titan Smash starts its cooldown at impact. Oakbreaker starts its cooldown when the spin begins. Other skills and ultimates start their timers on activation. Class switching preserves your health percentage and each class's cooldowns. Allies cannot hurt each other. Floating numbers show damage, with gold for heavy hits and red for damage to your hero. Only training dummies reset automatically, after 3.5 seconds.
 
 The bow dummy targets the nearest hero and flashes a red line before firing. Each arrow that hits costs 1 HP. Dash into the bow dummy to interrupt its aim. Hold jump for more height, try the three pillars and collect eight crystals.
 
 ## Development
 
 - Open the [character viewer](http://127.0.0.1:5173/swordsman.html) to inspect the three classes in 3D. Drag to rotate, scroll to zoom and use Slow motion to inspect animation timing.
-- With the server running, `npm test` uses Chrome and simulated gamepads to check movement, Shield Dash, audio recovery, damage, class selection, ability timing, cooldowns, respawns, three-player inputs, randomized spawns and both defense outcomes. A preview is saved as check.jpg.
+- With the server running, `npm test` uses Chrome and simulated gamepads to check movement, Shield Dash, audio recovery, damage, class selection, ability timing, cooldowns, teammate revivals, three-player inputs, randomized spawns and both defense outcomes. A preview is saved as check.jpg.
 - Tune class stats and ability shapes in classes.js. Island geometry lives in island.js and wave behavior in defense.js. Shared simulation lives in game.js and combat.js, visual effects in effects.js, and model and animation code in swordsman.js and heroes.js.
 - Use the Codex skill `$bramble-grove-class` for new hero work. The project copy is in [skills/bramble-grove-class/SKILL.md](skills/bramble-grove-class/SKILL.md).
