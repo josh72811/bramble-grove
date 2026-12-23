@@ -19,6 +19,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       hp,
       maxHp: hp,
       altitude: 0,
+      elevation: 0,
       rise: 0,
       freeze: 0,
       stun: 0,
@@ -60,7 +61,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       critical,
       x: target.x,
       z: target.z,
-      y: target.enemy ? target.altitude + target.bodyOffset + target.hitHeight + 0.5
+      y: target.enemy ? target.elevation + target.altitude + target.bodyOffset + target.hitHeight + 0.5
         : (target.y ?? target.altitude) + 2.2,
       age: 0,
       side: offset % 2 ? 1 : -1,
@@ -69,9 +70,10 @@ export function createCombat(scene, guards, tone, burst, floor) {
   function damage(
     target,
     amount,
-    { launch = 0, freeze = 0, heavy = false, critical = false } = {},
+    { owner, launch = 0, freeze = 0, heavy = false, critical = false } = {},
   ) {
     if (target.hp <= 0) return
+    if (owner) amount += owner.upgrades.attack
     target.hp = max(0, target.hp - amount)
     target.hit = 0.34
     target.freeze = max(target.freeze, freeze)
@@ -155,8 +157,10 @@ export function createCombat(scene, guards, tone, burst, floor) {
       p.shadow.scale.z = 0.34 + 0.68 * drop
     }
     p.hurtTime = max(0, (p.hurtTime ?? 0) - dt)
+    const recovery = dt * (1 + 0.25 * p.upgrades.agility)
+    p.recoveryTime += recovery
     const pool = classes[p.kind].resource
-    if (pool) p.energy = min(pool.max, p.energy + dt * pool.regen)
+    if (pool) p.energy = min(pool.max, p.energy + recovery * pool.regen)
     if (p.rapid) {
       p.rapid = max(0, p.rapid - dt)
       if (p.rapid < 1e-9) {
@@ -164,8 +168,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
       }
     }
     p.invulnerable = max(0, p.invulnerable - dt)
-    p.specialCD = max(0, p.specialCD - dt)
-    p.ultimateCD = max(0, p.ultimateCD - dt)
+    p.specialCD = max(0, p.specialCD - recovery)
+    p.ultimateCD = max(0, p.ultimateCD - recovery)
   }
 
   function stopRevive(helper) {
@@ -271,17 +275,17 @@ export function createCombat(scene, guards, tone, burst, floor) {
         )
           continue
         hits.add(target)
-        damage(target, area.damage, { launch: area.launch, heavy: true })
+        damage(target, area.damage, { owner: p, launch: area.launch, heavy: true })
         p.shake = 0.16
       }
       from = end
     }
   }
-  function strikeArea(area) {
+  function strikeArea(p, area) {
     effects.impact(area.effect, area)
     for (const guard of guards) {
       if (contains(area, guard))
-        damage(guard, area.damage, { ...area, heavy: true })
+        damage(guard, area.damage, { ...area, owner: p, heavy: true })
     }
   }
 
@@ -313,7 +317,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       }
       shot.fx.dispose()
       falling.splice(i, 1)
-      strikeArea(shot.target)
+      strikeArea(p, shot.target)
       tone(145, 0.36, 0.17, 32)
       p.shake = 0.14
     }
@@ -353,7 +357,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         cast.marker = null
         if (area.effect === 'fan') {
           launch(p, false, area)
-        } else strikeArea(area)
+        } else strikeArea(p, area)
         const ultimate = cast.type === 'ultimate'
         tone(ultimate ? 145 : 210, ultimate ? 0.62 : 0.38, 0.22, 32)
         tone(area.freeze ? 1030 : 480, 0.23, 0.095, area.freeze ? 1870 : 65)
@@ -504,7 +508,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   }
 
   function barHeight(t) {
-    return t.altitude + (t.enemy ? t.bodyOffset + t.hitHeight + 0.25 : 2.6)
+    return t.elevation + t.altitude + (t.enemy ? t.bodyOffset + t.hitHeight + 0.25 : 2.6)
   }
   const destination = new T.Vector3()
   function drawLocks(dt, cam) {
@@ -534,7 +538,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   }
 
   function aimHeight(target) {
-    return target.altitude + (target.enemy ? target.bodyOffset + target.hitHeight * 0.5 : 1.12)
+    return target.elevation + target.altitude + (target.enemy ? target.bodyOffset + target.hitHeight * 0.5 : 1.12)
   }
 
   function launch(p, critical = false, fan = null) {
@@ -563,7 +567,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         tone(1568, 0.22, 0.055, 2093)
       }
       shots.push({
-        fx, kit, direction, critical, amount,
+        owner: p, fx, kit, direction, critical, amount,
         tracked: target && !offset ? target : null,
         left: target ? hypot(range, aimHeight(target) - fx.root.position.y) : range,
       })
@@ -573,7 +577,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   const forward = new T.Vector3(0, 0, 1)
   function updateShots(dt) {
     for (let i = shots.length - 1; i >= 0; i--) {
-      const { fx, kit, direction, tracked, critical, amount } = shots[i]
+      const { owner, fx, kit, direction, tracked, critical, amount } = shots[i]
       const step = min(kit.speed * dt, shots[i].left)
       shots[i].left -= step
       const point = fx.root.position
@@ -600,8 +604,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
         for (const g of guards) {
           const splash = radius && hypot(g.x - x, g.z - z) < radius &&
             overlapsHeight(g, y - 0.85, y + 0.85)
-          if (g === victim) damage(g, amount, { critical })
-          else if (splash) damage(g, kit.splashDamage)
+          if (g === victim) damage(g, amount, { critical, owner })
+          else if (splash) damage(g, kit.splashDamage, { owner })
         }
         tone(170, 0.15, 0.09, 55)
       }
@@ -631,7 +635,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         }
       }
       t.g.visible = !!(t.hp || t.altitude || t.hit)
-      t.g.position.y = 0.2 + t.altitude
+      t.g.position.y = 0.2 + t.altitude + t.elevation
       const recoil = t.altitude
         ? -min(0.86, t.altitude * 0.55)
         : -sin(t.hit * 25) * t.hit * 1.6
@@ -659,8 +663,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
   const point = new T.Vector3()
   function project(el, x, y, z, camera, offset = 0) {
     point.set(x, y, z).project(camera)
-    el.style.left = ((1 + point.x) * innerWidth) / 2 + offset + 'px'
-    el.style.top = ((1 - point.y) * innerHeight) / 2 + 'px'
+    el.style.left = ((1 + point.x) * document.body.clientWidth) / 2 + offset + 'px'
+    el.style.top = ((1 - point.y) * document.body.clientHeight) / 2 + 'px'
   }
   function draw(dt, cam) {
     effects.update(dt)

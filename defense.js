@@ -1,5 +1,6 @@
 ﻿import * as T from 'three'
-import { fraction, rimPoint, level, map, maps } from './island.js'
+import { clampToIsland, rimPoint, level, map, maps, orchardLanes, orchardMortars, outlinePoints, fraction } from './island.js'
+import { createNavigation, clearance } from './navigation.js'
 
 const { sin, cos, hypot, min, max, PI, random } = Math
 const $ = (s) => document.querySelector(s)
@@ -48,8 +49,16 @@ export function createDefense({
   tone,
   burst,
   obstacles,
+  steps,
+  floor,
   keyboardTest,
+  upgrades,
 }) {
+  const steer = createNavigation(obstacles, outlinePoints, fraction)
+  const checkpoint = players.map(p => ({ ...p.upgrades }))
+  const startKills = Number(sessionStorage.getItem('groveKills') || 0)
+  sessionStorage.removeItem('groveKills')
+  let kills = startKills
   let between = false
   const maxHp = 20
   let hp = maxHp,
@@ -71,7 +80,7 @@ export function createDefense({
   const label = $('#objective strong'),
     fill = $('#objective div div')
   $('#pause-menu p').textContent =
-    'Keep the sapling alive for five waves. Stand over a fallen teammate and hold Attack to revive them. Hold the Swordsman ultimate to charge a moving spin.'
+    'Every 25 team kills, hold Attack on your pickup until the ring fills. Attack adds 1 damage, Defense adds 4 HP and Agility boosts speed and recovery. Stand over a fallen teammate and hold Attack to revive them. Hold the Swordsman ultimate to charge a moving spin.'
   $('.stick-help + p').textContent = level === 3
     ? 'Tanks have 15 HP. Dodge their two-fist slam and leave mortar circles before the shell lands.'
     : level === 2
@@ -86,8 +95,12 @@ export function createDefense({
   function visit(next) {
     const url = new URL(location.href)
     url.searchParams.set('level', next)
-    // Carry local controller assignments across the map reload only.
-    sessionStorage.setItem('groveParty', JSON.stringify(players.map(({ kind, id }) => ({ kind, id }))))
+    const advance = ended && next > level
+    const retry = ended && next === level
+    sessionStorage.setItem('groveKills', advance ? kills : retry ? startKills : 0)
+    sessionStorage.setItem('groveParty', JSON.stringify(players.map(({ kind, id, upgrades }, i) => ({
+      kind, id, upgrades: advance ? upgrades : retry ? checkpoint[i] : undefined,
+    }))))
     location.assign(url)
   }
   const picker = document.createElement('nav')
@@ -151,10 +164,33 @@ export function createDefense({
     if (!hp) finish(false)
   }
 
+  let nextLane = Math.floor(random() * orchardLanes.length)
+  function openSite(sites) {
+    const start = Math.floor(random() * sites.length)
+    for (let i = 0; i < sites.length; i++) {
+      const p = sites[(start + i) % sites.length]
+      if (players.some(hero => !hero.downed && distance(hero, p) < 2.6)) continue
+      if (guards.some(g => distance(g, p) < 1.25)) continue
+      if (obstacles.some(o => distance(o, p) < o.r + 0.75)) continue
+      return p
+    }
+  }
   function locationFor(type) {
+    if (level === 2 && type !== 'F') {
+      if (type === 'M') return openSite(orchardMortars.filter(p => distance(p, tree) <= mortarRange))
+      for (let i = 0; i < orchardLanes.length; i++) {
+        const lane = orchardLanes[nextLane]
+        nextLane = (nextLane + 1) % orchardLanes.length
+        const site = openSite(lane)
+        if (site) return site
+      }
+      return
+    }
     for (let attempt = 0; attempt < 64; attempt++) {
-      const angle = random() * PI * 2
-      let p = rimPoint(angle, 0.86 + random() * 0.045)
+      const angle = level === 2 && type === 'F'
+        ? PI + (random() < 0.5 ? -0.48 : 0.48) + (random() - 0.5) * 0.12
+        : random() * PI * 2
+      let p
       if (type === 'F') {
         // Extend the approach outside both the island and the current view.
         const dx = cos(angle),
@@ -169,17 +205,17 @@ export function createDefense({
           if (marker.y < -1.14) break
           r += 1
         }
-      } else if (
-        obstacles.some((o) => {
+      } else {
+        p = rimPoint(angle, 0.86 + random() * 0.045)
+        if (obstacles.some((o) => {
           if (!o.x && !o.z) return false
           const t = min(
             1,
             max(0, (p.x * o.x + p.z * o.z) / (p.x * p.x + p.z * p.z)),
           )
           return hypot(t * p.x - o.x, t * p.z - o.z) < o.r + 0.75
-        })
-      )
-        continue
+        })) continue
+      }
       if (players.some((hero) => !hero.downed && distance(hero, p) < 2.6))
         continue
       if (guards.some((g) => distance(g, p) < 1.25)) continue
@@ -324,13 +360,13 @@ export function createDefense({
   }
   function hitArea(point, radius, damage = 1) {
     for (const player of players) {
-      if (player.y <= 1 && distance(player, point) <= radius) combat.hurt(player, damage)
+      if (Math.abs(player.y - (point.height ?? 0)) <= 1 && distance(player, point) <= radius) combat.hurt(player, damage)
     }
   }
   function intercept(point, radius, target = null) {
     for (const p of players) {
       if (target && target !== p) continue
-      if (p.evade || p.downed || p.y > 1 || p.invulnerable > 0) continue
+      if (p.evade || p.downed || Math.abs(p.y - (point.height ?? 0)) > 1 || p.invulnerable > 0) continue
       if (distance(p, point) > radius) continue
       combat.hurt(p, 1)
       return true
@@ -375,9 +411,7 @@ export function createDefense({
       const lead = punch ? 0 : spec.travel + 0.08
       a.x = target.x + (target.vx || 0) * lead
       a.z = target.z + (target.vz || 0) * lead
-      const scale = max(1, fraction(a.x, a.z) / 0.96)
-      a.x /= scale
-      a.z /= scale
+      clampToIsland(a, 0.96)
       a.angle = Math.atan2(a.x - e.x, a.z - e.z)
       if (a.time >= spec.windup - 0.18) {
         // Keep the punch center within dash reach, even if the target ran away.
@@ -393,9 +427,10 @@ export function createDefense({
         tone(fly ? 960 : 370, 0.16, 0.045, fly ? 1550 : 560)
       }
     }
+    a.height = fly ? floor(a.x, a.z) - 0.03 : e.elevation
     if (warning) {
       if (tank && a.time >= spec.windup) warning.outline.material = countdown
-      warning.root.position.set(a.x, 0.065, a.z)
+      warning.root.position.set(a.x, a.height + 0.065, a.z)
       warning.root.scale.setScalar(spec.radius)
       warning.sweep.scale.setScalar(min(0.91, a.time / total))
     }
@@ -420,7 +455,7 @@ export function createDefense({
     } else if (punch) {
       hitArea(a, spec.radius)
     } else intercept(a, spec.radius, target)
-    if (!punch) burst(a.x, 0.22, a.z, fly ? 0xff9452 : 0xffbc44)
+    if (!punch) burst(a.x, a.height + 0.22, a.z, fly ? 0xff9452 : 0xffbc44)
     tone(fly ? 420 : 118, 0.22, 0.085, 44)
     e.timer = spec.recovery
     stopStrike(e)
@@ -436,14 +471,15 @@ export function createDefense({
       if (e.timer <= 0) {
         if (target === tree) e.lockedOnTree = true
         const warning = attackMarker()
-        warning.root.position.set(target.x, 0.065, target.z)
+        const height = floor(target.x, target.z) - 0.03
+        warning.root.position.set(target.x, height + 0.065, target.z)
         warning.root.scale.setScalar(mortarRadius)
         warning.sweep.scale.setScalar(0)
         const o = ball(scene, 0x592043, e.x, 1.65, e.z, 0.36)
         o.name = 'Mortar shell'
         ball(o, 0xff6324, 0, 0.4, 0, 0.94)
         ball(o, 0xffdb65, 0, 1.16, 0, 0.57)
-        shells.push({ o, warning, age: 0, x: target.x, z: target.z,
+        shells.push({ o, warning, height, age: 0, x: target.x, z: target.z,
           startX: e.x, startZ: e.z, tree: target === tree })
         e.timer = 3.6
         tone(120, 0.28, 0.09, 420)
@@ -461,14 +497,14 @@ export function createDefense({
       s.age += dt
       const t = min(1, s.age / shellTime)
       s.o.position.set(s.startX + (s.x - s.startX) * t,
-        1.65 * (1 - t) + 19 * t * (1 - t), s.startZ + (s.z - s.startZ) * t)
+        1.65 * (1 - t) + s.height * t + 19 * t * (1 - t), s.startZ + (s.z - s.startZ) * t)
       s.o.rotation.x = t * 4 * PI
       s.warning.sweep.scale.setScalar(t * 0.92)
       if (t > 0.76) s.warning.outline.material = countdown
       if (t < 1) continue
       hitArea(s, mortarRadius)
       if (s.tree) hurtTree()
-      burst(s.x, 0.25, s.z, 0xff7122)
+      burst(s.x, s.height + 0.25, s.z, 0xff7122)
       tone(135, 0.32, 0.1, 35)
       s.o.removeFromParent()
       s.warning.root.removeFromParent()
@@ -476,6 +512,42 @@ export function createDefense({
     }
   }
 
+  function exitRock(rock, target) {
+    const heading = Math.atan2(target.z - rock.z, target.x - rock.x)
+    for (const gap of [0.9, 1.6, 2.2]) {
+      for (let i = 0; i < 24; i++) {
+        const a = heading + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * PI / 12
+        const p = { x: rock.x + (rock.r + gap)*cos(a), z: rock.z + (rock.r + gap)*sin(a) }
+        if (fraction(p.x, p.z) < 0.95 && obstacles.every(o => distance(o,p) > o.r + clearance))
+          return p
+      }
+    }
+  }
+
+  // Keep voluntary jumps separate from combat knock-up and its stun timer.
+  function jumpRock(e, dest, rock) {
+    e.leap = { x: e.x, z: e.z, height: e.elevation, dest, rock, age: 0 }
+    e.g.rotation.y = Math.atan2(dest.x - e.x, dest.z - e.z)
+    e.rock = null
+  }
+  function advanceLeap(e, dt) {
+    const leap = e.leap
+    leap.age += dt
+    const t = min(1, leap.age / 0.56)
+    const height = leap.rock ? leap.rock.h + 0.01 : 0
+    // Rise before crossing the lip, and clear it before descending.
+    const travel = leap.rock ? t*t : 1 - (1-t)**2
+    e.x = leap.x + (leap.dest.x - leap.x) * travel
+    e.z = leap.z + (leap.dest.z - leap.z) * travel
+    e.elevation = leap.height * (1-t) + height*t + 4.6*t*(1-t)
+    e.g.position.x = e.x
+    e.g.position.z = e.z
+    if (t === 1) {
+      e.rock = leap.rock
+      e.leap = null
+      e.timer = max(e.timer, 0.18)
+    }
+  }
   function updateEnemy(e, dt) {
     const fly = e.type === 'F',
       spit = e.type === 'S'
@@ -493,30 +565,53 @@ export function createDefense({
     const target = e.strike?.target ?? chooseTarget(e)
     if (e.type === 'M') return mortarAttack(e, target, dt, disabled)
     const attackingTree = target === tree
-    const dx = target.x - e.x, dz = target.z - e.z
+    let goal = target
+    if (!fly && !disabled && !e.strike && !e.leap) {
+      const surface = attackingTree ? 0 : floor(target.x, target.z)
+      const rock = surface > 0.03 && target.y >= surface - 0.08 && steps.find(s =>
+        distance(target, s) < s.r + 0.09 && surface === s.h + 0.04)
+      if (e.rock && e.rock !== rock) {
+        const landing = exitRock(e.rock, target)
+        if (landing) jumpRock(e, landing, null)
+      } else if (!e.rock && rock) {
+        goal = rock
+        if (distance(e, rock) <= rock.r + 1.25) {
+          const away = distance(target, rock) > 0.1
+            ? Math.atan2(rock.z - target.z, rock.x - target.x)
+            : Math.atan2(e.z - rock.z, e.x - rock.x)
+          const offset = min(rock.r * 0.65, 0.75)
+          jumpRock(e, { x: rock.x + offset*cos(away), z: rock.z + offset*sin(away) }, rock)
+        }
+      }
+    }
+    if (e.leap) return advanceLeap(e, dt)
+    const dest = fly || disabled || e.strike || e.rock ? target : steer(e, goal, clock)
+    const detour = dest !== target
+    const dx = dest.x - e.x, dz = dest.z - e.z
     const r = hypot(dx, dz)
     const reach = spit ? 5.3 : attackingTree ? 1.04 : spec.reach
     if (!disabled) {
       e.phase += dt * (fly ? 14 : jumper ? 12 : 8)
       e.timer -= dt
       if (e.strike) advanceStrike(e, dt)
-      else if (!spit && r <= reach + 1e-6 && e.timer <= 0) {
+      else if (!detour && !spit && r <= reach + 1e-6 && e.timer <= 0) {
         e.strike = {
           spec, target, time: 0, start: { x: e.x, z: e.z },
           warning: e.type === 'T' ? null : attackMarker(),
         }
         advanceStrike(e, dt)
-      } else if (r > reach + 1e-6 || (!spit && !attackingTree && r > 0.9)) {
+      } else if (detour || r > reach + 1e-6 || (!spit && !attackingTree && r > 0.9)) {
         const speed = spit ? 1.52 : !attackingTree ? spec.speed : fly ? 4.15 : 1.82
         hopping = jumper
         const stride = hopping ? 1 - 0.91 * cos(e.phase) : 1
-        const step = min(r - (spit || attackingTree ? reach : 0.9), speed * stride * dt)
-        e.x += (step * dx) / r
-        e.z += (step * dz) / r
+        const stop = detour ? 0 : spit || attackingTree ? reach : 0.9
+        const step = min(r - stop, speed * stride * dt)
+        e.x += step * dx / (r || 1)
+        e.z += step * dz / (r || 1)
         if (spit) e.timer = max(e.timer, 0.8)
       } else if (spit && e.timer <= 0) {
         if (attackingTree) e.lockedOnTree = true
-        const o = ball(scene, 0xd637ad, e.x, 0.83, e.z, globRadius)
+        const o = ball(scene, 0xd637ad, e.x, e.elevation + 0.83, e.z, globRadius)
         o.name = 'Spitter glob'
         o.rotation.y = Math.atan2(dx, dz)
         ball(o, 0xffbee6, -0.3, 0.74, 0.36, 0.22)
@@ -603,13 +698,19 @@ export function createDefense({
       body.position.z = r <= reach + 0.005 ? 0.38 * max(0, 1 - (spitInterval - e.timer) * 4) : 0
     }
     body.position.y = e.bodyOffset - 0.2
-    if (!fly) {
+    if (e.rock) {
+      const d = distance(e, e.rock)
+      if (d > e.rock.r) {
+        e.x = e.rock.x + (e.x - e.rock.x) * e.rock.r / d
+        e.z = e.rock.z + (e.z - e.rock.z) * e.rock.r / d
+      }
+    } else if (!fly) {
       for (const o of obstacles) {
         if (!o.x && !o.z) continue
         const d = distance(e, o)
-        if (d < o.r + 0.38 && d > 0) {
-          e.x = o.x + ((e.x - o.x) * (o.r + 0.38)) / d
-          e.z = o.z + ((e.z - o.z) * (o.r + 0.38)) / d
+        if (d < o.r + clearance && d > 0) {
+          e.x = o.x + ((e.x - o.x) * (o.r + clearance)) / d
+          e.z = o.z + ((e.z - o.z) * (o.r + clearance)) / d
         }
       }
     }
@@ -639,6 +740,10 @@ export function createDefense({
         e.pointer.remove()
         e.bar.remove()
         guards.splice(i, 1)
+        if (++kills === 25) {
+          kills = 0
+          upgrades.grant()
+        }
       }
     }
     for (let i = globs.length - 1; i >= 0; i--) {
@@ -647,6 +752,7 @@ export function createDefense({
       p.x += dx * dt * globSpeed
       p.z += dz * dt * globSpeed
       globs[i].remaining -= dt * globSpeed
+      p.height = p.y - 0.83
       if (!intercept(p, 0.35 + globRadius)) {
         if (attackingTree && hypot(p.x, p.z) <= 0.37 + globRadius) hurtTree()
         else if (globs[i].remaining > 0) continue
@@ -687,7 +793,7 @@ export function createDefense({
       e.pointer.style.top = 50 + (50 * y) / ratio + '%'
       e.pointer.style.transform =
         'translate(-50%,-50%) rotate(' +
-        Math.atan2(y * innerHeight, x * innerWidth) +
+        Math.atan2(y * document.body.clientHeight, x * document.body.clientWidth) +
         'rad)'
     }
   }

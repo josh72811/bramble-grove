@@ -71,6 +71,7 @@ function timer(p, key, node) {
   const ability = classes[p.kind]
   const cooldown = key + 'CD'
   const remaining = Math.max(0, p[cooldown])
+  const seconds = remaining / (1 + 0.25 * p.upgrades.agility)
   const rapid = key === 'ultimate' && p.rapid > 0
   const casting = rapid || p.cast?.type === key
   const shots = casting && p.cast?.area.shots
@@ -98,7 +99,7 @@ function timer(p, key, node) {
       ? Math.floor(amount * 100) + '%'
       : 'Cast'
     : remaining > 0
-      ? (remaining < 1 ? remaining.toFixed(1) : Math.ceil(remaining)) + 's'
+      ? (seconds < 1 ? seconds.toFixed(1) : Math.ceil(seconds)) + 's'
       : low ? 'Low MP' : 'Ready'
   const text = node.lastElementChild
   if (text.textContent !== label || node.hasAttribute('data-cast') !== casting) {
@@ -135,6 +136,19 @@ function playerCard(index, color, open) {
       meter = card.querySelector('.resource')
       if (meter && kind !== 'wizard') meter.innerHTML = '<i></i>'.repeat(data.resource.max)
       ;[special, ultimate] = card.querySelectorAll('.skill-timer')
+      if (document.body.classList.contains('mobile')) {
+        special.firstElementChild.textContent = 'Special'
+        ultimate.firstElementChild.textContent = 'Ult'
+      }
+    }
+    const { attack, defense, agility, pending } = p.upgrades
+    const level = 1 + attack + defense + agility
+    const number = card.querySelector('.number')
+    const badge = pending ? '+1' : 'Lv' + level
+    if (number.dataset.level !== badge) {
+      number.dataset.level = badge
+      card.title = 'P' + (index + 1) + ' - Level ' + level + ' - Attack ' + attack +
+        ' / Defense ' + defense + ' / Agility ' + agility + ' - Choose class'
     }
     const hp = Math.max(0, Math.ceil(p.hp))
     card.toggleAttribute('data-hurt', p.hurtTime > 0)

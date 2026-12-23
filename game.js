@@ -1,9 +1,10 @@
-import { buildIsland, fraction, level, map } from './island.js'
+import { buildIsland, clampToIsland, fraction, level, map, orchardScale } from './island.js'
 import { createDefense, showResult } from './defense.js'
 import { attackRange } from './swordsman.js'
 import { createHero } from './heroes.js'
 import { createHud } from './hud.js'
 import { classes, overlapsHeight, primaryRelease } from './classes.js'
+import { createUpgrades } from './upgrades.js'
 import { createCombat } from './combat.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from './node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -11,7 +12,10 @@ const $ = (s) => document.querySelector(s),
   pi = Math.PI,
   { sin, cos, hypot, abs, min, max } = Math
 const params = new URLSearchParams(location.search)
+const mobile = navigator.maxTouchPoints > 0 && !params.has('keyboard-test')
+document.body.classList.toggle('mobile', mobile)
 const practice = params.has('practice')
+let viewWidth = innerWidth, viewHeight = innerHeight, rotated = false
 let seed = 55
 function rand() {
   seed = (seed * 16807) % 2147483647
@@ -23,7 +27,7 @@ const renderer = new T.WebGLRenderer({ antialias: true })
 document.body.prepend(renderer.domElement)
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
-renderer.setPixelRatio(min(devicePixelRatio, 1.6))
+renderer.setPixelRatio(min(devicePixelRatio, mobile ? 1.2 : 1.6))
 const sun = new T.DirectionalLight(0xffebc5, 2.45)
 sun.position.set(-9, 15, 5)
 sun.castShadow = true
@@ -35,7 +39,7 @@ Object.assign(sun.shadow.camera, {
   near: 0.5,
   far: 45,
 })
-sun.shadow.mapSize.set(2048, 2048)
+sun.shadow.mapSize.setScalar(mobile ? 1024 : 2048)
 sun.shadow.normalBias = 0.026
 sun.shadow.bias = -0.00024
 sun.shadow.radius = 3
@@ -199,18 +203,14 @@ function tree(x, z, s) {
   }
 }
 function rock(x, z, s) {
-  block(x, z, s * 0.74)
-  let o = mesh(
-    land,
-    new T.DodecahedronGeometry(s),
-    rand() < 0.5 ? 0x899696 : 0x768985,
-    x,
-    0.24 * s,
-    z,
-  )
-  o.scale.y = 0.84
-  o.rotation.y = rand() * 6
-  ball(land, level === 3 ? 0xf5fcff : level === 2 ? 0xe99b25 : 0x73b533, x, 0.88 * s, z, 0.74 * s, 0.17 * s, 0.6 * s)
+  const r = s * 0.79, h = s * 0.92
+  steps.push({ x, z, r, h })
+  const stone = rand() < 0.5 ? 0x899696 : 0x768985
+  const angle = rand() * 6
+  const cap = level === 3 ? 0xf5fcff : level === 2 ? 0xe99b25 : 0x73b533
+  cone(land, stone, x, h * 0.34, z, s, r, h * 0.68, 9).rotation.y = angle
+  cone(land, 0xa1aaa0, x, h * 0.84, z, r, s, h * 0.32, 9).rotation.y = angle
+  cone(land, cap, x, h, z, r, r * 1.08, 0.08, 9).rotation.y = angle
 }
 if (practice) {
   for (let i = -11; i <= 11; i += 2.2)
@@ -267,7 +267,7 @@ const sapling = practice
       bark,
     })
 for (let i = 0; i < (practice ? 530 : 300); i++) {
-  let x = (rand() - 0.5) * (practice ? 22 : 28),
+  let x = (level === 2 ? 8 : 0) + (rand() - 0.5) * (practice ? 22 : 28),
     z = (rand() - 0.5) * (practice ? 18 : 21)
   if (
     practice
@@ -279,6 +279,7 @@ for (let i = 0; i < (practice ? 530 : 300); i++) {
   )
     continue
   if (
+    steps.some(o => hypot(x - o.x, z - o.z) < o.r + 0.26) ||
     platforms.some(([u, v, h, r]) => hypot(x - u, z - v) < r + 0.26) ||
     obstacles.some((o) => hypot(x - o.x, z - o.z) < o.r + 0.23)
   )
@@ -514,7 +515,12 @@ function spawn(id) {
           [-1.1, -1.45],
           [1.25, -1.45],
         ]
-      : [
+      : level === 2 ? [
+          [1.1, 0.7],
+          [2.4, 0.7],
+          [1.1, -0.8],
+          [2.4, -0.8],
+        ] : [
           [-2.6, 1.35],
           [2.6, 1.35],
           [-1.45, -2.65],
@@ -547,6 +553,8 @@ function spawn(id) {
     kind: 'swordsman',
     models: new Map([['swordsman', { model, pose }]]),
     cooldowns: {},
+    recoveryTime: 0,
+    upgrades: { attack: 0, defense: 0, agility: 0, pending: 0 },
     color: c,
     energy: classes.swordsman.resource.max,
     hp: classes.swordsman.hp,
@@ -627,6 +635,7 @@ $('#switch-map').textContent = practice
   ? 'Defend the Elder Sapling'
   : 'Training grounds'
 const combat = createCombat(scene, guards, tone, burst, floor)
+const upgrades = createUpgrades(scene, players, constrainPosition, floor, tone, burst)
 const hud = createHud(players, colors, setClass)
 function setClass(p, kind) {
   if (!classes[kind] || p.kind === kind) return
@@ -636,9 +645,9 @@ function setClass(p, kind) {
   combat.endRapid(p)
   p.cooldowns[p.kind] = {
     energy: p.energy,
-    savedAt: time,
-    special: time + p.specialCD,
-    ultimate: time + p.ultimateCD,
+    savedAt: p.recoveryTime,
+    special: p.recoveryTime + p.specialCD,
+    ultimate: p.recoveryTime + p.ultimateCD,
   }
   p.models.get(p.kind).model.removeFromParent()
   if (!p.models.has(kind)) {
@@ -647,7 +656,8 @@ function setClass(p, kind) {
   }
   const { model, pose } = p.models.get(kind)
   p.root.add(model)
-  const { hp: maxHp, resource } = classes[kind]
+  const { resource } = classes[kind]
+  const maxHp = classes[kind].hp + 4 * p.upgrades.defense
   const saved = p.cooldowns[kind]
   Object.assign(p, {
     kind,
@@ -658,12 +668,12 @@ function setClass(p, kind) {
     bowTrigger: false,
     aimHold: 0,
     energy: resource && saved
-      ? min(resource.max, saved.energy + (time - saved.savedAt) * resource.regen)
+      ? min(resource.max, saved.energy + (p.recoveryTime - saved.savedAt) * resource.regen)
       : resource?.max,
     hp: p.hp ? max(1, Math.round((p.hp / p.maxHp) * maxHp)) : 0,
     maxHp,
-    specialCD: max(0, (p.cooldowns[kind]?.special || 0) - time),
-    ultimateCD: max(0, (p.cooldowns[kind]?.ultimate || 0) - time),
+    specialCD: max(0, (p.cooldowns[kind]?.special || 0) - p.recoveryTime),
+    ultimateCD: max(0, (p.cooldowns[kind]?.ultimate || 0) - p.recoveryTime),
     attack: 0,
     jump: 0,
     combo: 0,
@@ -689,6 +699,11 @@ if (!practice && sessionStorage.getItem('groveParty')) {
     if (!players[i]) spawn(member.id)
     players[i].id = member.id
     setClass(players[i], member.kind)
+    if (member.upgrades) {
+      players[i].upgrades = member.upgrades
+      players[i].maxHp += 4 * member.upgrades.defense
+      players[i].hp = players[i].maxHp
+    }
   }
 }
 const gameEnded = () => practiceEnded || defense?.ended
@@ -707,8 +722,11 @@ const defense = practice
       mesh,
       tone,
       burst,
-      obstacles,
+      obstacles: [...obstacles, ...steps],
+      steps,
+      floor,
       keyboardTest,
+      upgrades,
     })
 function tone(freq, length, volume = 0.045, end = freq * 1.5, swell = false) {
   if (!sound || sound.state !== 'running') return
@@ -747,6 +765,67 @@ function audio() {
   }
   recoverAudio()
 }
+// Reuse the ordinary player input and cooldowns for touch.
+const touch = { x: 0, z: 0, held: new Set() }
+if (mobile) {
+  document.addEventListener('dblclick', event => event.preventDefault())
+  const panel = document.createElement('div')
+  panel.id = 'touch'
+  panel.innerHTML = '<div id="stick"><i></i></div>' +
+    ['attack','guard','jump','special','ultimate'].map(a =>
+      '<button data-action="'+a+'">'+a+'</button>').join('')
+  document.body.append(panel)
+  const stick = $('#stick')
+  const owners = new Map()
+  function steer(e) {
+    if (owners.get(stick) !== e.pointerId) return
+    const rect = stick.getBoundingClientRect()
+    const dx = e.clientX - rect.left - rect.width/2
+    const dy = e.clientY - rect.top - rect.height/2
+    const r = rect.width * 0.34
+    const scale = max(r, hypot(dx,dy))
+    touch.x = (rotated ? dy : dx) / scale
+    touch.z = (rotated ? -dx : dy) / scale
+    stick.firstChild.style.transform = 'translate('+touch.x*r+'px,'+touch.z*r+'px)'
+  }
+  function release(el) {
+    owners.delete(el)
+    el.classList.remove('held')
+    if (el === stick) {
+      touch.x = touch.z = 0
+      stick.firstChild.style.transform = ''
+    } else touch.held.delete(el.dataset.action)
+  }
+  function resetTouch() {
+    for (const el of owners.keys()) release(el)
+  }
+  for (const el of panel.children) {
+    el.onpointerdown = e => {
+      e.preventDefault()
+      if (owners.has(el)) return
+      el.setPointerCapture(e.pointerId)
+      owners.set(el,e.pointerId)
+      el.classList.add('held')
+      if (el === stick) return steer(e)
+      const action = el.dataset.action
+      touch.held.add(action)
+      if (action === 'special' || action === 'ultimate') players[0].queued = action
+    }
+    el.onlostpointercapture = el.onpointerup = el.onpointercancel = e => {
+      if (owners.get(el) === e.pointerId) release(el)
+    }
+  }
+  stick.onpointermove = steer
+  panel.oncontextmenu = e => e.preventDefault()
+  window.addEventListener('blur', resetTouch)
+  window.addEventListener('resize', resetTouch)
+  document.addEventListener('visibilitychange', resetTouch)
+  document.addEventListener('pointerdown', e => {
+    if (!panel.contains(e.target)) resetTouch()
+  }, true)
+  $('.stick-help').textContent = 'Drag the left stick to move. Tap your hero panel to change class. Hold Attack to draw a bow or collect an upgrade.'
+  if (defense?.ready) $('#wave > button').textContent = 'Start defense'
+}
 function pause() {
   players.forEach(combat.cancelDraw)
   keys.clear()
@@ -763,6 +842,7 @@ dialog.oncancel = (e) => {
   e.preventDefault()
   pause()
 }
+let cheatCount = 0, lastNine = -Infinity
 window.onkeydown = (e) => {
   if (e.repeat) return
   if (gameEnded()) {
@@ -792,6 +872,16 @@ window.onkeydown = (e) => {
     return
   }
   if (!dialog.open && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.key === '9') {
+      cheatCount = e.timeStamp - lastNine < 1200 ? cheatCount + 1 : 1
+      lastNine = e.timeStamp
+      if (cheatCount === 3) {
+        cheatCount = 0
+        upgrades.grant()
+      }
+      return
+    }
+    cheatCount = 0
     if (e.code === 'Enter' && defense?.ready) {
       e.preventDefault()
       defense.start()
@@ -937,9 +1027,10 @@ function burst(x, y, z, c) {
   }
 }
 function floor(x, z) {
+  let height = 0.03
   for (let s of steps)
-    if (hypot(x - s.x, z - s.z) < s.r + 0.09) return s.h + 0.04
-  return 0.03
+    if (hypot(x - s.x, z - s.z) < s.r + 0.09) height = max(height, s.h + 0.04)
+  return height
 }
 // The closest straw guard doubles as a repeating archery trainer.
 const archer = guards[0] ?? { g: new T.Group() }
@@ -1077,9 +1168,7 @@ function constrainToMap(p) {
     p.x = min(12, max(-12, p.x))
     p.z = min(9, max(-9, p.z))
   } else {
-    const scale = max(1, fraction(p.x, p.z) / 0.953)
-    p.x /= scale
-    p.z /= scale
+    clampToIsland(p, 0.953)
   }
 }
 
@@ -1127,6 +1216,7 @@ function reviveTarget(p) {
 }
 
 function move(p, g, dt, renderPose = true) {
+  p.pickup = null
   combat.updateHero(p, dt)
   if (p.downed) {
     if (renderPose) p.pose(p, 0, 0, false, 0)
@@ -1135,11 +1225,12 @@ function move(p, g, dt, renderPose = true) {
   }
   const kit = classes[p.kind]
   const key = (action, arrow) =>
-    !!p.keyboard &&
+    (p === players[0] && touch.held.has(action)) || (!!p.keyboard &&
     (keys.has(p.keyboard[action]) ||
-      (!keyboardTest && !!arrow && keys.has(arrow)))
-  let x = g?.axes[0] || 0,
-    z = g?.axes[1] || 0,
+      (!keyboardTest && !!arrow && keys.has(arrow))))
+  const steering = p === players[0] && (touch.x || touch.z)
+  let x = steering ? touch.x : g?.axes[0] || 0,
+    z = steering ? touch.z : g?.axes[1] || 0,
     l = hypot(x, z)
   let power = min(1, max(0, (l - 0.15) / 0.83))
   let keyboardMove = false
@@ -1159,6 +1250,14 @@ function move(p, g, dt, renderPose = true) {
   const reviveHeld = key('attack') || pressed(g, 2) || (p.kind === 'archer' && pressed(g, 7))
   if (!reviveHeld) p.waitForRelease = false
   const target = reviveHeld && !p.waitForRelease && reviveTarget(p)
+  if (!target && reviveHeld && !p.waitForRelease) {
+    p.pickup = upgrades.choiceFor(p)
+    if (p.pickup) {
+      combat.cancelDraw(p)
+      p.stickConsumed = true
+      p.buffer = 0
+    }
+  }
   if (p.reviving && p.reviving !== target) combat.stopRevive(p)
   if (target) {
     combat.cancelDraw(p)
@@ -1183,7 +1282,7 @@ function move(p, g, dt, renderPose = true) {
   const wasAiming = p.stickAim
   p.stickAim = p.kind === 'archer' && tilt >= (wasAiming ? 0.22 : 0.34)
   const wasTrigger = p.bowTrigger
-  p.bowTrigger = p.kind === 'archer' && !p.waitForRelease && pressed(g, 7)
+  p.bowTrigger = p.kind === 'archer' && !p.pickup && !p.waitForRelease && pressed(g, 7)
   // Steering a trigger shot or fan must not fire a second shot on stick release.
   const stickReleased = wasAiming && !p.stickAim && !!g && !p.stickConsumed && !p.bowTrigger
   if (!p.stickAim) p.stickConsumed = false
@@ -1199,7 +1298,7 @@ function move(p, g, dt, renderPose = true) {
     }
   }
   const a = pressed(g, 0) || key('jump'),
-    attack = !p.waitForRelease && (key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2))),
+    attack = !p.pickup && !p.waitForRelease && (key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2))),
     defend = pressed(g, 1) || key('guard'),
     dodge = defend && !p.prevDefend && kit.evade
   p.prevDefend = defend
@@ -1351,7 +1450,7 @@ function move(p, g, dt, renderPose = true) {
   if (p.evade || p.draw) x = z = power = 0
   const speed =
       whirl ? p.cast.area.moveSpeed :
-      6.7 * (strafing ? 0.3 : spin ? 0.19 : swing ? 0.66 : 1),
+      6.7 * (1 + 0.1 * p.upgrades.agility) * (strafing ? 0.3 : spin ? 0.19 : swing ? 0.66 : 1),
     dx = x * speed - p.vx,
     dz = z * speed - p.vz
   const along = p.vx * x + p.vz * z
@@ -1398,7 +1497,7 @@ function move(p, g, dt, renderPose = true) {
           overlapsHeight(target, p.y + 0.95, p.y + 1.9) &&
           (p.combo === 2 || u * sin(p.angle) + v * cos(p.angle) > 0.05)
         ) {
-          combat.damage(target, kit.hits[p.combo])
+          combat.damage(target, kit.hits[p.combo], { owner: p })
           tone(145, 0.19, 0.16, 36)
           g?.vibrationActuator
             ?.playEffect?.('dual-rumble', {
@@ -1440,10 +1539,16 @@ function move(p, g, dt, renderPose = true) {
 }
 let cx = -1,
   cz = 0.6,
-  width = max(17, (10.8 * innerWidth) / innerHeight),
+  width = max(17, (10.8 * viewWidth) / viewHeight),
   last = performance.now()
 function resize() {
-  renderer.setSize(innerWidth, innerHeight)
+  rotated = mobile && innerHeight > innerWidth
+  viewWidth = rotated ? innerHeight : innerWidth
+  viewHeight = rotated ? innerWidth : innerHeight
+  document.body.classList.toggle('rotated', rotated)
+  document.body.style.width = viewWidth + 'px'
+  document.body.style.height = viewHeight + 'px'
+  renderer.setSize(viewWidth, viewHeight)
 }
 window.onresize = resize
 resize()
@@ -1483,6 +1588,7 @@ function frame(now) {
       if (practice) updateArchery(dt / 3)
       else defense.step(dt / 3)
       combat.step(dt / 3)
+      upgrades.step(dt / 3)
       if (practice && players.every(p => p.downed)) practiceEnded = true
       if (gameEnded()) {
         // A lingering projectile can still wipe the party after the last kill.
@@ -1509,18 +1615,18 @@ function frame(now) {
     const subjects = practice
       ? players
       : [{ x: 0, z: 0 }, ...players]
-    const focus = [...subjects]
+    const focus = [...subjects, ...upgrades.nearby()]
     for (const p of players) {
       if (p.cast?.marker && p.cast.area.aimSpeed) focus.push(p.cast.area)
     }
     const xs = focus.map((p) => p.x),
       zs = focus.map((p) => p.z),
-      aspect = innerWidth / innerHeight
+      aspect = viewWidth / viewHeight
     const ease = 1 - Math.exp(-6 * dt)
     cx += ((max(...xs) + min(...xs)) / 2 - cx) * ease
     cz += ((max(...zs) + min(...zs)) / 2 - 0.5 - cz) * ease
     const desired = defense?.ready
-      ? max(33, 20 * aspect)
+      ? max(33, 20 * aspect) * (level === 2 ? orchardScale : 1)
       : max(
           17,
           10.8 * aspect,
@@ -1531,8 +1637,8 @@ function frame(now) {
       (desired - width) * (1 - Math.exp(-(desired > width ? 10 : 3) * dt))
     if (defense?.ready) {
       width = desired
-      cx = 0
-      cz = 0
+      cx = level === 2 ? 8.6 * orchardScale : 0
+      cz = level === 2 ? -2 * orchardScale : 0
     }
     if (defense) {
       for (const p of subjects)
@@ -1564,8 +1670,8 @@ function frame(now) {
         p.y + (p.downed ? 1.25 : p.kind === 'wizard' ? 3.44 : 2.8),
         p.z,
       ).project(cam)
-      p.label.style.left = ((1 + v.x) * innerWidth) / 2 + 'px'
-      p.label.style.top = ((1 - v.y) * innerHeight) / 2 + 'px'
+      p.label.style.left = ((1 + v.x) * viewWidth) / 2 + 'px'
+      p.label.style.top = ((1 - v.y) * viewHeight) / 2 + 'px'
     }
     for (const t of trees) {
       const hidden = players.some(
@@ -1574,6 +1680,8 @@ function frame(now) {
       )
       t.g.scale.y += ((hidden ? 0.18 : 1) * t.s - t.g.scale.y) * min(1, dt * 16)
     }
+    if (gameEnded()) players.forEach(upgrades.clear)
+    else upgrades.draw()
     defense?.draw()
     combat.draw(dt, cam)
     renderer.render(scene, cam)

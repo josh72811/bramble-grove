@@ -5,6 +5,27 @@ import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { classes, contains, castArea, contact, drawStage } from './classes.js'
+import { clearance, createNavigation } from './navigation.js'
+
+// A moving hero changes sides behind a pair of overlapping boulders.
+{
+  const rocks = [{ x: 3, z: 0, r: 1 }, { x: 3.5, z: 1, r: 0.8 }]
+  const shore = [[-5,-5],[10,-5],[10,5],[-5,5]].map(([x,z]) => ({ x,z }))
+  const steer = createNavigation(rocks, shore, () => 0)
+  const enemy = { x: 0, z: 0 }, hero = { x: 6, z: 1 }
+  for (let i = 0; i < 300; i++) {
+    if (i === 25) hero.z = -1
+    const next = steer(enemy, hero, i / 60)
+    const dx = next.x - enemy.x, dz = next.z - enemy.z
+    const step = Math.min(1, 0.04 / Math.hypot(dx, dz))
+    enemy.x += dx * step
+    enemy.z += dz * step
+    for (const rock of rocks)
+      assert(Math.hypot(enemy.x - rock.x, enemy.z - rock.z) >= rock.r + clearance)
+    if (Math.hypot(enemy.x - hero.x, enemy.z - hero.z) < 0.1) break
+  }
+  assert(Math.hypot(enemy.x - hero.x, enemy.z - hero.z) < 0.1, 'Lost moving hero behind rocks')
+}
 
 for (const hero of Object.values(classes)) {
   assert.equal(hero.specialCD, 8)
@@ -126,7 +147,7 @@ try {
       body:
         source +
         `
- window.sim={defense,players,guards,keys,move,pads,dialog,renderer,scene,cam,crystals,updateArchery,shot,arrow,aimLine,context:()=>sound,tone,combat,hud,setClass}
+ window.sim={steps,floor,upgrades,defense,players,guards,keys,move,pads,dialog,renderer,scene,cam,crystals,updateArchery,shot,arrow,aimLine,context:()=>sound,tone,combat,hud,setClass}
  `,
     })
   })
@@ -1385,6 +1406,7 @@ try {
       seen.size !== 39
     )
       throw Error('Three-player wave sequence')
+    if (!players.every(p => p.upgrades.pending === 1)) throw Error('Expected one choice after 39 kills')
     if (!document.querySelector('#wave').hidden) throw Error('Victory skipped slow motion')
   })
   await page.waitForSelector('#wave strong:text("Sapling saved!")', { timeout: 5000 })
@@ -1396,18 +1418,40 @@ try {
     await page.evaluate(level => {
       const { players, guards, defense, combat, scene } = window.sim
       if (players.length !== 3 || players[1].kind !== 'archer') throw Error('Lost party')
+      if (level === 2) {
+        window.sim.upgrades.step(1 / 60)
+        if (window.sim.upgrades.nearby().length !== 9 || players.some(p => p.upgrades.pending !== 1))
+          throw Error('Unclaimed choices did not respawn on the next map')
+      }
       const [p, ally, far] = players
       Object.assign(p, { x: 3, z: 3 })
       Object.assign(ally, { x: 3, z: 4 })
       Object.assign(far, { x: 7, z: -5 })
       defense.start()
-      const tick = () => { defense.step(1 / 60); combat.step(1 / 60) }
+      const tick = () => {
+        defense.step(1 / 60)
+        guards.forEach(recordSpawn)
+        combat.step(1 / 60)
+      }
       const seen = new Set()
       const type = level === 2 ? 'M' : 'B'
+      const orchardEntries = new Set()
+      function recordSpawn(e) {
+        if (level === 2 && !seen.has(e) && e.type !== 'F') {
+          const range = Math.hypot(e.x, e.z)
+          if (range < 12 || e.x < 7) throw Error('Orchard spawn near sapling')
+          if (e.type === 'M') {
+            if (range > 13) throw Error('Mortar out of range')
+          } else if (e.x > 17) orchardEntries.add('east')
+          else if (e.z < -7) orchardEntries.add('north')
+          else if (e.z > 3) orchardEntries.add('south')
+          else throw Error('Spawn outside orchard entrances ' + [e.type, e.x, e.z])
+        }
+        seen.add(e)
+      }
       let heavy
       for (let i = 0; i < 300 && !heavy; i++) {
         tick()
-        guards.forEach(e => seen.add(e))
         heavy = guards.find(e => e.type === type)
       }
       if (!heavy) throw Error('New enemy failed to spawn')
@@ -1432,17 +1476,51 @@ try {
       }
       for (let i = 0; i < 9000 && !defense.ended; i++) {
         for (const e of guards) {
-          seen.add(e)
           combat.damage(e, 15)
         }
         tick()
       }
+      if (level === 2 && orchardEntries.size !== 3) throw Error('Missing orchard entrance')
       if (!defense.ended || defense.wave !== 5 || !defense.hp ||
           seen.size !== (level === 2 ? 51 : 61)) throw Error('Waves ' + level + ': ' + seen.size)
     }, level)
     await page.waitForSelector('#wave strong', { timeout: 5000 })
   }
   console.log('Three-level progression, mortar and tank passed')
+  await page.goto('http://127.0.0.1:5173/?level=2')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.evaluate(() => {
+    const { steps, players, keys, move, guards, defense, combat } = window.sim
+    const p = players[0]
+    const rock = steps[0]
+    Object.assign(p, { x: rock.x - rock.r - 0.4, z: rock.z, y: 0.03, ground: true })
+    keys.add('KeyD')
+    const walk = n => { for (let i = 0; i < n; i++) move(p, null, 1 / 120, false) }
+    walk(35)
+    if (p.x > rock.x - rock.r) throw Error('Walked through rock')
+    keys.add('Space')
+    walk(30)
+    keys.clear()
+    walk(70)
+    if (!p.ground || Math.abs(p.y - rock.h - 0.04) > 0.001) throw Error('Missed rock landing ' + JSON.stringify({rock, x:p.x,y:p.y,z:p.z,ground:p.ground}))
+    defense.start()
+    const tick = () => { defense.step(1 / 120); combat.step(1 / 120) }
+    for (let i = 0; i < 200 && !guards.length; i++) tick()
+    const e = guards[0]
+    Object.assign(e, { x: rock.x, z: rock.z + 4, timer: 0 })
+    let peak = 0
+    for (let i = 0; i < 240 && !e.rock; i++) {
+      tick()
+      peak = Math.max(peak, e.elevation)
+    }
+    if (e.rock !== rock || peak <= p.y || Math.abs(e.elevation + 0.03 - p.y) > 0.001)
+      throw Error('Enemy jump ' + JSON.stringify({x:e.x,z:e.z,y:e.elevation,peak,rock,px:p.x,py:p.y,leap:e.leap,landed:e.rock}))
+    for (let i = 0; i < 130 && p.hp === p.maxHp; i++) tick()
+    if (p.hp === p.maxHp) throw Error('Enemy could not attack on rock')
+    Object.assign(p, { x: rock.x, z: rock.z + 4, y: 0.03 })
+    for (let i = 0; i < 90; i++) tick()
+    if (e.rock || e.leap || e.elevation) throw Error('Enemy failed to jump down')
+  })
   await page.goto('http://127.0.0.1:5173/')
   await page.waitForFunction(() => window.sim?.defense.ready)
   await page.evaluate(() => {
@@ -1506,6 +1584,61 @@ try {
   console.log(
     'Defense passed multiplayer victory, spawn and solo defeat checks',
   )
+  await page.goto('http://127.0.0.1:5173/?keyboard-test')
+  await page.waitForFunction(() => window.sim?.defense.ready)
+  await page.keyboard.type('999')
+  await page.waitForFunction(() => window.sim.upgrades.nearby().length === 9)
+  await page.evaluate(() => {
+    const { players, upgrades, combat, setClass } = window.sim
+    const [a, d, g] = players
+    const items = upgrades.nearby()
+    const start = a.x
+    a.x += 12
+    upgrades.step(0.6)
+    a.downed = true
+    upgrades.step(0.1)
+    a.downed = false
+    a.x = start
+    upgrades.step(0.1)
+    const returned = upgrades.nearby()
+    if (items.some(item => !returned.includes(item) || !item.model.parent))
+      throw Error('Pickups respawned after leaving and returning')
+    const walk = (p, item) => Object.assign(p, { x: item.x, z: item.z })
+    walk(d, items[0])
+    upgrades.step(0.6)
+    upgrades.draw()
+    if (items.some(({ model, base }) => !model.parent || !base.parent || !model.children.length))
+      throw Error('Stolen pickup')
+    const heights = items.map(item => item.model.position.y)
+    upgrades.step(0.2)
+    upgrades.draw()
+    if (items.some((item, i) => item.model.position.y === heights[i])) throw Error('Frozen pickup')
+    walk(a, items[0])
+    walk(d, items[4])
+    walk(g, items[8])
+    const hold = (pressed, dt) => {
+      const pad = { axes: [0, 0, 0, 0], buttons: [null, null, { pressed }] }
+      for (const p of players) window.sim.move(p, pad, 1 / 120, false)
+      upgrades.step(dt)
+    }
+    hold(false, 1)
+    hold(true, 0.5)
+    hold(false, 0.01)
+    hold(true, 0.5)
+    if (players.some(p => p.upgrades.pending !== 1 || p.attack > 0))
+      throw Error('Pickup collected early or triggered an attack')
+    hold(true, 0.26)
+    if (items.some(({ model, base }) => model.parent || base.parent) || players.some(p => p.upgrades.pending))
+      throw Error('Unclaimed upgrade')
+    if (a.upgrades.attack !== 1 || d.hp !== 19 || d.maxHp !== 19) throw Error('Attack or defense')
+    setClass(d, 'wizard')
+    if (d.hp !== 15 || d.maxHp !== 15) throw Error('Class switch lost defense')
+    setClass(g, 'wizard')
+    Object.assign(g, { specialCD: 8, ultimateCD: 20, energy: 0 })
+    combat.updateHero(g, 1)
+    if (g.specialCD !== 6.75 || g.ultimateCD !== 18.75 || g.energy !== 10)
+      throw Error('Agility recovery')
+  })
   await page.goto('http://127.0.0.1:5173/swordsman.html')
   await page.waitForSelector('canvas')
   for (const name of [

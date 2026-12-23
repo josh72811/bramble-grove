@@ -346,7 +346,7 @@ export function createEffects(scene) {
   function goldSparks(target, heavy) {
     const height = target.body ? 0.85 + target.body.position.y : 1.24
     const instance = effect({
-      x: target.x, y: height + target.altitude, z: target.z,
+      x: target.x, y: height + target.altitude + target.elevation, z: target.z,
     })
     const { root } = instance
     root.name = 'Gold sparks'

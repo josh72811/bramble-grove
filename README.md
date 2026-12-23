@@ -10,6 +10,18 @@ After committing your changes on `main`, run `npm run deploy`. This pushes local
 
 The [live game](https://josh72811.github.io/bramble-grove/) updates when the workflow finishes.
 
+## Hero upgrades
+
+Every 25 enemies the team defeats, three pickups spring out of each hero. Stand on a pickup matching your player color and hold Attack for 0.75 seconds until the gold circle fills. Releasing Attack or moving away resets the circle. Your other two disappear. Pickups stay where they land, even off camera or while you are down. Unclaimed choices reappear beside you on the next map. If you earn a choice while down, it appears on revival.
+
+- **Attack (sword)** adds 1 damage per hit, including abilities and splash damage.
+- **Defense (shield)** adds 4 to current and maximum HP.
+- **Agility (lightning bolt)** adds 10% movement speed and 25% faster special and ultimate cooldown recovery and resource regeneration, including mana.
+
+Bonuses stack and stay with the player through class changes. Continuing to the next map carries over bonuses, unclaimed choices and progress toward 25. Retrying restores the start of that map.
+
+Type **999** quickly during play or practice to give everyone an extra choice without resetting the defeat count. Repeating the code queues more choices.
+
 ## Three levels
 
 Pick a level with the numbered buttons or play through all three in order. After a victory, press Enter or P1 A to continue. The party keeps its heroes and starts each new map with full health and fresh cooldowns. A defeat lets you retry the current level.

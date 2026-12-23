@@ -154,7 +154,7 @@ export function castArea(p, spec) {
 }
 // Vertical span of the attack and the target's current hurtbox, in world units.
 export function overlapsHeight(target, bottom, top) {
-  const base = (target.altitude ?? 0) + (target.bodyOffset ?? 0)
+  const base = (target.elevation ?? 0) + (target.altitude ?? 0) + (target.bodyOffset ?? 0)
   return top >= base && bottom <= base + (target.hitHeight ?? 2.4)
 }
 

@@ -1,6 +1,7 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+const host = process.argv[2] || '127.0.0.1'
 const types = {
   '.js': 'text/javascript',
   '.html': 'text/html',
@@ -24,4 +25,4 @@ http
             .end(data),
     )
   })
-  .listen(5173, '127.0.0.1', () => console.log('http://127.0.0.1:5173'))
+  .listen(5173, host, () => console.log(`http://${host}:5173`))
