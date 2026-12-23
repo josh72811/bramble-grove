@@ -321,42 +321,67 @@
         flex: 0 0 42px;
         position: relative;
         isolation: isolate;
-        align-content: center;
-        background: #0f211d;
+        place-items: center;
+        background: #102621;
         border-radius: 10px;
         height: 44px;
-        gap: 3px;
         overflow: hidden;
-        color: #ffeb99;
-        font: 800 12px Arial;
-        border: 1px solid #efd77f66;
+        color: #a1f8ef;
+        border: 1px solid #75dfd28c;
       }
       .skill-timer:last-child {
-        flex-basis: 55px;
+        color: #ffe086;
+        border-color: #efd77f99;
+      }
+      .skill-timer svg {
+        width: 74%;
+        max-width: 31px;
+        filter: drop-shadow(0 2px 1px #07161099);
       }
       .skill-timer::before {
-        background: linear-gradient(#b8995266, #b8995229);
+        background: linear-gradient(#328d87a8, #17505b70);
         transform-origin: bottom;
         transform: scaleY(var(--amount, 1));
+      }
+      .skill-timer:last-child::before {
+        background: linear-gradient(#b57a38a8, #76472370);
       }
       .skill-timer[data-cast]::before {
         background: #279495;
       }
       .skill-timer[data-cast] {
-        color: #97fff0;
+        color: white;
+        border-color: #a2fff5;
       }
       .skill-timer[data-wait] {
-        color: #c6cfbb;
         border-color: #8a9c8985;
       }
-      .skill-timer strong {
-        font-weight: 900;
-        font-size: 11px;
+      .skill-timer[data-wait]::after {
+        content: '';
+        position: absolute;
+        inset: 0 0 calc(var(--amount) * 100%) 0;
+        background: #091813b8;
+        border-bottom: 1px solid currentColor;
       }
-      .skill-timer span {
-        font-size: 11px;
-        color: #fffdf1;
+      .skill-timer[data-low] svg { opacity: .35 }
+      .skill-timer[data-low]::after {
+        inset: auto 4px 4px auto;
+        width: 9px;
+        height: 9px;
+        border-radius: 0 60% 60% 60%;
+        transform: rotate(45deg);
+        background: #50bdff;
+        border: 1px solid white;
       }
+      .shots { display: none }
+      .skill-timer[data-cast] .shots {
+        display: flex;
+        position: absolute;
+        bottom: 3px;
+        gap: 1px;
+      }
+      .shots i { width: 3px; height: 4px; background: #fff3b6; border-radius: 1px }
+      .shots .spent { background: #06181399 }
       @media (max-width: 1450px) {
         #top[data-count='4'] header {
           display: none;
@@ -418,15 +443,6 @@
         }
         .hero .skill-timer {
           flex-basis: 34px;
-        }
-        .hero .skill-timer:last-child {
-          flex-basis: 44px;
-        }
-        .hero .skill-timer strong {
-          font-size: 10px;
-        }
-        .hero .skill-timer span {
-          font-size: 10px;
         }
       }
       @media (max-width: 1040px) {
@@ -796,8 +812,9 @@
       <div class="stick-help">Archer: aim with RS. Release RS or hold and release RT to shoot. Steer Arrow Fan with RS.<br />
         Wizard: steer spells with movement controls. During Starfall, tap Attack for each meteor or Defense to finish early.</div>
       <p>
-        Swordsman: hold skill for Titan Smash or hold ultimate for a moving spin.<br />
-        Tap Defense to dash and stun, roll, or blink. A red line warns you before each shot.<br />
+        Swordsman: hold Skill for Titan Smash or tap Ultimate for eight moving spins.<br />
+        Hold Defense to guard. Lightning adds Shield Dash at 1 bolt and stun at 3.<br />
+        Each bolt adds 2 Arrow Fan arrows or 0.3 units of Firebolt splash radius.<br />
         Press Menu on another controller to join, up to four players.
       </p>
       <div id="status"></div>

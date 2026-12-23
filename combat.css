@@ -130,9 +130,10 @@
   padding: 0;
   transition: width 0.15s;
 }
+.defense footer.pill { display: none }
 #wave {
   position: fixed;
-  bottom: 90px;
+  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -188,6 +189,26 @@
   display: block;
   font: bold 26px Georgia;
   margin: 4px 0 12px;
+}
+#sapling-alert {
+  position: fixed;
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #491312c9);
+}
+#sapling-alert svg {
+  overflow: visible;
+  animation: sapling-blink 0.85s ease-in-out infinite;
+}
+@keyframes sapling-blink {
+  0%, 25%, 100% { opacity: 1 }
+  60% { opacity: 0.38 }
+}
+@media (prefers-reduced-motion: reduce) {
+  #sapling-alert svg { animation: none }
 }
 .incoming {
   position: fixed;
@@ -295,6 +316,26 @@ html, button, a, canvas { touch-action: manipulation }
 .mobile #wave nav { margin:0; gap:4px }
 .mobile #wave[hidden] { display:none }
 .mobile .hero { height:54px }
-.mobile .hero .skill-timer strong { font-size:10px }
 .mobile #pause-menu { padding:16px 22px }
 .mobile #pause-menu p { margin:6px 0 }
+#frost-boss {
+  position:fixed; z-index:3; pointer-events:none;
+  bottom:13px; left:50%; transform:translateX(-50%);
+  width:270px; text-align:center; padding:8px 12px;
+  background:#112643ed; color:#e6faff;
+  border:2px solid #91efff; border-radius:16px;
+  font: bold 14px Trebuchet MS,sans-serif;
+}
+#frost-boss div {
+  border-radius:5px; overflow:hidden; height:9px; margin:4px 0;
+  background:#070e24; position:relative;
+}
+#frost-boss div::after {
+  content:''; position:absolute; inset:0 33.33%; border-inline:2px solid #112643;
+}
+#frost-boss i { display:block; height:100%; background:#53daff }
+#frost-boss.open { border-color:#ffce52; color:#ffe280 }
+#frost-boss.open i { background:#ffb636 }
+.incoming.frost-pointer { background:#0b345f; width:34px; height:34px }
+.incoming.frost-pointer::after { background:#76f5ff }
+.mobile #frost-boss { width: min(230px, 34vmax); padding:5px; font-size:12px; bottom:6px }

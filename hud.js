@@ -5,9 +5,9 @@ const style = {
     accent: '#e86f39',
     dark: '#723020',
     role: 'Melee',
-    special: 'Hold to leap and slam. Strafe slowly. Cancel costs 0.6s.',
+    special: 'Hold to leap and slam. Move at 60% speed. Cancel costs 0.6s.',
     ultimate:
-      'Hold to charge. Steer through eight spins, hitting each enemy once.',
+      'Tap to start. Steer through eight spins. Each spin can hit again.',
     art: `<path fill="#fff9df" d="M24 47L27 35L58 11L54 26L34 46Z"/>
       <path fill="#9ecad2" d="M58 11L29 41L34 46L54 26Z"/>
       <path d="M29 42L15 56" stroke="#623b20" stroke-width="7"/>
@@ -18,7 +18,7 @@ const style = {
     accent: '#81bb4d',
     dark: '#245740',
     role: 'Ranged',
-    special: 'Steer with RS while the seven arrows charge.',
+    special: 'Steer with RS. Each bolt adds 2 arrows.',
     ultimate: 'Tap RT or X, or release RS to auto-aim for 5s. Each arrow deals 1.',
     art: `<path d="M16 14L16 56L58 56" stroke="#fff9df" fill="none" stroke-width="2"/>
       <path d="M16 14C48 22 50 24 58 56" fill="none" stroke="#ffd378" stroke-width="5" stroke-linecap="round"/>
@@ -52,19 +52,36 @@ function emblem(kind) {
 function choice(kind) {
   const data = classes[kind]
   const info = style[kind]
-  const cost = (move) => move?.stun ? ' (stuns)' : move?.cost ? ' · ' + move.cost + (kind === 'wizard' ? ' MP' : ' stamina') : ''
+  const cost = (move) => move?.cost ? ' · ' + move.cost + (kind === 'wizard' ? ' MP' : ' stamina') : ''
   const card = document.createElement('button')
   card.style.setProperty('--dark', info.dark)
   card.innerHTML = `${emblem(kind)}
     <span class="name">${data.name}</span>
     <span class="role">${info.role} · ${data.hp} HP</span>
     <span class="move"><span class="key">${data.drawTime ? 'RS / RT' : 'X'}</span>${data.primary}</span>
-    <span class="move"><span class="key">B</span>${data.block}${cost(data.evade)}</span>
+    <span class="move"><span class="key">B</span>${data.block}${data.guard ? '' : cost(data.evade)}</span>
     <span class="move"><span class="key">Y</span>${data.special}${cost(data.casts.special)}</span>
     <span class="description">${info.special}</span>
     <span class="move"><span class="key">LB+RB</span>${data.ultimate}${cost(data.casts.ultimate)}</span>
     <span class="description">${info.ultimate}</span>`
   return card
+}
+
+const abilityArt = {
+  smash: '<path d="M13 3h6l-1 13h4v3H10v-3h4zM2 13l8 7-5 1 8 4h6l8-4-5-1 8-7-2 10-8 6h-8l-8-6z"/>',
+  oakbreaker: '<path d="M28 13A13 13 0 0 0 4 10l-3-2 1 10 10-4-4-2A10 10 0 0 1 28 13M4 19a13 13 0 0 0 24 3l3 2-1-10-10 4 4 2A10 10 0 0 1 4 19"/><path d="m16 9 2 5 4 2-4 2-2 5-2-5-4-2 4-2z"/>',
+  fan: '<path d="M16 1l-5 8h3.5v19h3V9H21zM1 7l1 10 3-2 6 13 2-5-6-10 3-1zM31 7l-1 10-3-2-6 13-2-5 6-10-3-1z"/>',
+  rapid: '<path d="M2 8h10l-3-4 10 5.5L9 15l3-4H2zm6 7h14l-3-4 12 5.5L19 22l3-4H8zm-7 7h11l-3-3 10 5-10 5 3-4H1z"/>',
+  blast: '<g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">' +
+    [0,60,120].map(a => `<path transform="rotate(${a} 16 16)" d="M16 2v28M12 5l4 4 4-4M12 27l4-4 4 4"/>`).join('') + '</g>',
+  meteor: '<path d="m11 10 3 7 8 1-6 5 1 7-6-4-7 4 2-7-6-5 8-1zM13 10 23 1l-7 13zM18 15 30 4l-7 11zM23 18l8-7-5 9z"/>',
+}
+function abilityIcon(data, key) {
+  const spec = data.casts[key]
+  const dots = spec.shots ? '<span class="shots">' + '<i></i>'.repeat(spec.shots) + '</span>' : ''
+  return `<span class="skill-timer" role="img" title="${data[key]}">
+    <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">${abilityArt[spec.effect]}</svg>${dots}
+  </span>`
 }
 
 function timer(p, key, node) {
@@ -75,18 +92,8 @@ function timer(p, key, node) {
   const rapid = key === 'ultimate' && p.rapid > 0
   const casting = rapid || p.cast?.type === key
   const shots = casting && p.cast?.area.shots
-  if (shots) {
-    node.toggleAttribute('data-cast', true)
-    node.removeAttribute('data-wait')
-    const label = p.cast.remaining + '/' + shots
-    if (node.lastElementChild.textContent !== label) {
-      node.lastElementChild.textContent = label
-      node.style.setProperty('--amount', p.cast.remaining / shots)
-    }
-    return
-  }
   const charging = casting && p.cast?.charging
-  const amount = rapid ? p.rapid / ability.casts.ultimate.duration : charging
+  const amount = shots ? p.cast.remaining / shots : rapid ? p.rapid / ability.casts.ultimate.duration : charging
     ? p.cast.progress / p.cast.area.chargeUntil
     : casting
       ? p.cast.area.chargeUntil
@@ -94,18 +101,24 @@ function timer(p, key, node) {
         : p.cast.progress
       : 1 - remaining / ability[cooldown]
   const low = p.energy < ability.casts[key].cost
-  const label = rapid ? (Math.ceil(p.rapid * 10) / 10).toFixed(1) + 's' : casting
+  const label = shots ? p.cast.remaining + '/' + shots : rapid ? (Math.ceil(p.rapid * 10) / 10).toFixed(1) + 's' : casting
     ? charging
       ? Math.floor(amount * 100) + '%'
       : 'Cast'
     : remaining > 0
       ? (seconds < 1 ? seconds.toFixed(1) : Math.ceil(seconds)) + 's'
       : low ? 'Low MP' : 'Ready'
-  const text = node.lastElementChild
-  if (text.textContent !== label || node.hasAttribute('data-cast') !== casting) {
+  const name = ability[key] + ' · ' + label
+  if (node.title !== name || node.hasAttribute('data-cast') !== casting) {
     node.toggleAttribute('data-cast', casting)
     node.toggleAttribute('data-wait', !casting && (remaining > 0 || low))
-    text.textContent = label
+    node.toggleAttribute('data-low', !casting && low && !remaining)
+    node.title = name
+    node.setAttribute('aria-label', name)
+    if (shots) {
+      const dots = node.querySelector('.shots').children
+      for (let i = 0; i < shots; i++) dots[i].classList.toggle('spent', i >= p.cast.remaining)
+    }
   }
   const value = Math.max(0, Math.min(1, amount)).toFixed(2)
   if (node.style.getPropertyValue('--amount') !== value)
@@ -130,16 +143,12 @@ function playerCard(index, color, open) {
           <span class="health"></span>
           ${data.resource ? '<span class="resource ' + kind + '"></span>' : ''}
         </span>
-        <span class="skill-timer" title="${data.special}"><strong>Y</strong><span></span></span>
-        <span class="skill-timer" title="${data.ultimate}"><strong>LB+RB</strong><span></span></span>`
+        ${abilityIcon(data, 'special')}
+        ${abilityIcon(data, 'ultimate')}`
       health = card.querySelector('.health')
       meter = card.querySelector('.resource')
       if (meter && kind !== 'wizard') meter.innerHTML = '<i></i>'.repeat(data.resource.max)
       ;[special, ultimate] = card.querySelectorAll('.skill-timer')
-      if (document.body.classList.contains('mobile')) {
-        special.firstElementChild.textContent = 'Special'
-        ultimate.firstElementChild.textContent = 'Ult'
-      }
     }
     const { attack, defense, agility, pending } = p.upgrades
     const level = 1 + attack + defense + agility
@@ -161,6 +170,7 @@ function playerCard(index, color, open) {
       health.style.setProperty('--amount', p.downed ? p.reviveProgress : Math.min(1, hp / p.maxHp))
     }
     if (meter) {
+      meter.style.visibility = kind === 'swordsman' && !agility ? 'hidden' : ''
       const pool = classes[kind].resource
       if (kind !== 'wizard') {
         for (let i = 0; i < pool.max; i++) {

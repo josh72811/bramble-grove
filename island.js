@@ -1,3 +1,4 @@
+import { frostScale, frozenLake } from './frost.js'
 ﻿import * as T from 'three'
 
 const { sin, cos, hypot, atan2, PI } = Math
@@ -7,7 +8,7 @@ export const level = params.has('practice') ? 1 : ({ 2: 2, 3: 3 }[Number(params.
 export const maps = [
   { name: 'Elder Sapling', water: 0x23c8c4, ground: 0x87c83c, moss: 0x629c28 },
   { name: 'Amber Orchard', water: 0x348e9e, ground: 0xe5aa4f, moss: 0xba5e31 },
-  { name: 'Frostfall Ridge', water: 0x47629d, ground: 0xb4dcec, moss: 0x6697c4 },
+  { name: 'Frostfall Ridge', water: 0x47629d, ground: 0xd9f1ff, moss: 0x6697c4 },
 ]
 export const map = maps[level - 1]
 const meadow = [
@@ -55,7 +56,7 @@ const coast = level === 1 ? meadow : meadow.map((_, i) => {
   const a = i * PI / 16
   return level === 2
     ? 0.99 + 0.15 * cos(4 * a + 0.5) + 0.05 * sin(3 * a)
-    : 0.91 - 0.12 * cos(6 * a) - 0.07 * cos(2 * a) + 0.035 * sin(9 * a)
+    : 1.07 - 0.045 * cos(6 * a) - 0.04 * cos(2 * a) + 0.022 * sin(9 * a)
 })
 const turn = (2 * PI) / coast.length
 export function rimPoint(angle, scale = 1) {
@@ -63,7 +64,7 @@ export function rimPoint(angle, scale = 1) {
   const t = (angle / turn + coast.length) % coast.length
   const i = Math.floor(t)
   const radius =
-    scale * T.MathUtils.lerp(coast[i], coast[(i + 1) % coast.length], t - i)
+    (level === 3 ? frostScale : 1) * scale * T.MathUtils.lerp(coast[i], coast[(i + 1) % coast.length], t - i)
   return { x: 14 * cos(angle) * radius, z: 10.4 * sin(angle) * radius }
 }
 export function fraction(x, z) {
@@ -167,24 +168,13 @@ export function buildIsland({
       }
     }
   } else if (level === 3) {
-    // Broken stepping-stone paths radiate from the sapling into the approaches.
-    const paths = [3, 13, 19, 29]
-    for (const i of paths) {
-      for (let j = 0; j < 8; j++) {
-        const a = i * turn + 0.12 * sin(j * 0.8)
-        const p = rimPoint(a, 0.18 + j * 0.087)
-        const slab = cone(land, 0x8abddc,
-          p.x, 0.003, p.z, 0.53, 0.55, 0.018, 7)
-        slab.scale.x = 1.35
-        slab.rotation.y = j * 0.61
-      }
-    }
-    const groves = [1, 6, 10, 15, 17, 20, 21, 24, 27, 31]
+    frozenLake({land, mesh, ball, rimPoint})
+    const groves = [2, 4, 6, 13, 15, 19, 23, 25, 29]
     for (const i of groves) {
       const p = rimPoint(i * turn, 0.92)
       tree(p.x, p.z, i < 16 ? 0.46 : 0.79 + 0.12 * sin(i))
     }
-    for (const i of [0, 5, 9, 11, 14, 16, 18, 22, 25, 28, 30]) {
+    for (const i of [3, 7, 12, 17, 24, 28]) {
       const p = rimPoint(i * turn, 0.92)
       rock(p.x, p.z, 0.69)
       for (let j = -1; j <= 1; j++) {

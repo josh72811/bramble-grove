@@ -7,6 +7,8 @@ const { sin, cos, max, min, hypot } = Math
 // Use simulation time for damage text and HP so class selection and pause freeze both.
 export function createCombat(scene, guards, tone, burst, floor) {
   const effects = createEffects(scene)
+  const cubes = []
+  const targets = () => cubes.length ? guards.concat(cubes) : guards
   const locks = new Map()
   const shots = [],
     labels = []
@@ -18,6 +20,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     Object.assign(target, {
       hp,
       maxHp: hp,
+      hit: 0,
       altitude: 0,
       elevation: 0,
       rise: 0,
@@ -70,10 +73,16 @@ export function createCombat(scene, guards, tone, burst, floor) {
   function damage(
     target,
     amount,
-    { owner, launch = 0, freeze = 0, heavy = false, critical = false } = {},
+    { owner, direction, launch = 0, freeze = 0, heavy = false, critical = false } = {},
   ) {
     if (target.hp <= 0) return
+    if (target.push) return target.push(owner, direction)
     if (owner) amount += owner.upgrades.attack
+    if (target.acceptDamage) {
+      amount = target.acceptDamage(amount)
+      if (!amount) return
+      launch = freeze = 0
+    }
     target.hp = max(0, target.hp - amount)
     target.hit = 0.34
     target.freeze = max(target.freeze, freeze)
@@ -92,11 +101,16 @@ export function createCombat(scene, guards, tone, burst, floor) {
   // Sample each movement substep so a dash cannot skip a target or hit it twice.
   function dashContact(p, spec) {
     const { hits } = p.evade
-    for (const target of guards) {
+    for (const target of targets()) {
       if (!target.hp || hits.has(target) || !overlapsHeight(target, p.y, p.y + 1.6)) continue
       const dx = target.x - p.x, dz = target.z - p.z
       if (hypot(dx, dz) > spec.radius || dx * sin(p.angle) + dz * cos(p.angle) < 0) continue
       hits.add(target)
+      if (target.push) {
+        target.push(p)
+        continue
+      }
+      if (target.acceptDamage || p.upgrades.agility < 3) continue
       target.stun = max(target.stun, spec.stun)
       effects.goldSparks(target, false)
       p.shieldImpact = true
@@ -111,8 +125,22 @@ export function createCombat(scene, guards, tone, burst, floor) {
     if (p.cast?.falling) for (const shot of p.cast.falling) shot.fx.dispose()
     p.cast = null
   }
-  function hurt(p, amount) {
+  function block(p, source, projectile = false) {
+    if (!p.blocking || p.downed) return false
+    const { radius, halfAngle } = classes.swordsman.guard
+    const dx = source.x - p.x, dz = source.z - p.z
+    const d = hypot(dx, dz)
+    if (projectile && d > radius) return false
+    if (dx * sin(p.angle) + dz * cos(p.angle) < d * cos(halfAngle) - 1e-8) return false
+    p.shieldImpact = true
+    p.reaction = 0.54
+    burst(p.x + sin(p.angle), p.y + 1, p.z + cos(p.angle), 0x61edff)
+    tone(940, 0.15, 0.07, 480)
+    return true
+  }
+  function hurt(p, amount, source) {
     if (p.evade || p.downed || p.invulnerable > 0 || !p.hp || amount <= 0) return
+    if (source && block(p, source)) return
     p.hp = max(0, p.hp - amount)
     p.shieldImpact = false
     p.reaction = 0.54
@@ -128,6 +156,9 @@ export function createCombat(scene, guards, tone, burst, floor) {
     p.aimHold = 0
     stopRevive(p)
     p.downed = true
+    p.blocking = false
+    p.brace = 0
+    p.sector.visible = false
     p.attack = p.chain = p.buffer = p.jump = 0
     p.vx = p.vy = p.vz = p.reaction = 0
     p.ground = true
@@ -244,7 +275,6 @@ export function createCombat(scene, guards, tone, burst, floor) {
       marker.dispose()
       cast.marker = null
       cast.charging = false
-      // Each target takes the full hit once, even across multiple turns.
       cast.hits = new Set()
       cast.turn = -1
       p.ultimateCD = classes[p.kind].ultimateCD
@@ -258,9 +288,10 @@ export function createCombat(scene, guards, tone, burst, floor) {
       const end = min(turn + 1, to)
       if (turn !== cast.turn) {
         cast.turn = turn
+        hits.clear()
         tone(520, 0.21, 0.06, 85)
       }
-      for (const target of guards) {
+      for (const target of targets()) {
         if (!target.hp || hits.has(target) || !contains(area, target))
           continue
         const dx = target.x - area.x,
@@ -275,7 +306,9 @@ export function createCombat(scene, guards, tone, burst, floor) {
         )
           continue
         hits.add(target)
-        damage(target, area.damage, { owner: p, launch: area.launch, heavy: true })
+        // Keep targets within the next sweep's reach until the finishing launch.
+        const launch = turn === area.turns - 1 ? area.finalLaunch : area.launch
+        damage(target, area.damage, { owner: p, launch, heavy: true })
         p.shake = 0.16
       }
       from = end
@@ -283,7 +316,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   }
   function strikeArea(p, area) {
     effects.impact(area.effect, area)
-    for (const guard of guards) {
+    for (const guard of targets()) {
       if (contains(area, guard))
         damage(guard, area.damage, { ...area, owner: p, heavy: true })
     }
@@ -377,7 +410,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     return distance < reach + padding + (g.extraRadius ?? 0) && overlapsHeight(g, y - size - padding, y + size)
   }
   function shotTarget(x, y, z, size, reach) {
-    return guards.find(g => g.hp && shotOverlaps(g, hypot(g.x - x, g.z - z), y, size, reach))
+    return targets().find(g => g.hp && shotOverlaps(g, hypot(g.x - x, g.z - z), y, size, reach))
   }
   function addTargetIcon(p) {
     const icon = document.createElement('div')
@@ -437,7 +470,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   function quickShotPitch(origin, angle, range) {
     const dx = sin(angle), dz = cos(angle)
     let nearest = range, pitch = 0
-    for (const g of guards) {
+    for (const g of targets()) {
       if (!g.hp) continue
       const x = g.x - origin.x, z = g.z - origin.z
       const along = x * dx + z * dz
@@ -541,7 +574,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
     return target.elevation + target.altitude + (target.enemy ? target.bodyOffset + target.hitHeight * 0.5 : 1.12)
   }
 
-  function launch(p, critical = false, fan = null) {
+  function launch(p, critical = false, fan = null, crystal = null) {
     const kit = classes[p.kind]
     if (kit.drawTime) p.aimHold = kit.aimHoldTime
     const range = fan?.range ?? kit.range
@@ -553,6 +586,21 @@ export function createCombat(scene, guards, tone, burst, floor) {
       const angle = (target ? p.angle : fan?.angle ?? p.angle) + offset
       const fx = effects.projectile(kit.projectile, kit.projectileRadius, critical)
       shotOrigin(p, fx.root.position, angle)
+      let extension = 0
+      if (crystal) {
+        const tip = crystal.getWorldPosition(new T.Vector3())
+        const origin = fx.root.position
+        origin.y = tip.y
+        extension = origin.distanceTo(tip)
+        // Sweep the staff's reach so point-blank targets and walls still intercept the shot.
+        const size = kit.projectileRadius
+        const steps = Math.ceil(extension / 0.1)
+        for (let n = steps; n > 0; n--) {
+          const { x, y, z } = origin
+          if (shotTarget(x, y, z, size, 0.4 + size) || floor(x, z) >= y) break
+          origin.lerp(tip, 1 / n)
+        }
+      }
       // Aim in 3D so shots rise toward Swoops and still use normal collision.
       const distance = target ? hypot(target.x - p.x, target.z - p.z) : 0
       const pitch = target
@@ -568,8 +616,9 @@ export function createCombat(scene, guards, tone, burst, floor) {
       }
       shots.push({
         owner: p, fx, kit, direction, critical, amount,
+        splashRadius: kit.splashRadius ? kit.splashRadius + 0.3 * p.upgrades.agility : 0,
         tracked: target && !offset ? target : null,
-        left: target ? hypot(range, aimHeight(target) - fx.root.position.y) : range,
+        left: target ? hypot(range, aimHeight(target) - fx.root.position.y) : range - extension,
       })
     }
     tone(kit.projectile === 'firebolt' ? 370 : 960, 0.16, 0.06, 135)
@@ -593,7 +642,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
       const wall = floor(x, z) >= y
       if (!victim && !wall && shots[i].left > 0) continue
       if (victim || wall) {
-        const radius = kit.projectile === 'firebolt' ? 1.55 : 0
+        const radius = shots[i].splashRadius
         effects.impact(kit.projectile, {
           x,
           y,
@@ -601,10 +650,10 @@ export function createCombat(scene, guards, tone, burst, floor) {
           radius: radius || 0.4,
           angle: fx.root.rotation.y,
         })
-        for (const g of guards) {
+        for (const g of targets()) {
           const splash = radius && hypot(g.x - x, g.z - z) < radius &&
             overlapsHeight(g, y - 0.85, y + 0.85)
-          if (g === victim) damage(g, amount, { critical, owner })
+          if (g === victim) damage(g, amount, { critical, owner, direction })
           else if (splash) damage(g, kit.splashDamage, { owner })
         }
         tone(170, 0.15, 0.09, 55)
@@ -670,8 +719,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
     effects.update(dt)
     drawLocks(dt, cam)
     for (const t of guards) {
-      t.bar.hidden = t.hp <= 0
-      if (!t.hp) continue
+      t.bar.hidden = t.hp <= 0 || t.type === 'K'
+      if (t.bar.hidden) continue
       if (t.enemy && t.hp === t.maxHp) {
         t.bar.hidden = true
         continue
@@ -705,13 +754,14 @@ export function createCombat(scene, guards, tone, burst, floor) {
     }
   }
   return {
-    prepare,
+    cubes, targets, prepare,
     step,
     draw,
     startCast,
     advanceCast,
     damage,
     dashContact,
+    block,
     hurt,
     updateHero,
     advanceRevive,

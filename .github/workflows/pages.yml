@@ -26,7 +26,7 @@ jobs:
       - name: Collect game files
         run: |
           mkdir site
-          cp --parents index.html combat.css classes.js combat.js defense.js effects.js game.js upgrades.js heroes.js hud.js island.js navigation.js swordsman.js swordsman.html site/
+          cp --parents index.html combat.css classes.js combat.js defense.js effects.js game.js frost.js upgrades.js heroes.js hud.js island.js navigation.js swordsman.js swordsman.html site/
           cp --parents node_modules/three/LICENSE node_modules/three/build/three.core.js node_modules/three/build/three.module.js site/
           cp --parents node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js site/
           cp --parents node_modules/three/examples/jsm/utils/BufferGeometryUtils.js site/

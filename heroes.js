@@ -267,14 +267,50 @@ function makeWizard(rig) {
     )
   }
   const crystal = joint(staff, 0, 1.32, 0)
+  crystal.name = 'Staff crystal'
   part(crystal, jewel, 0x5bdeff, 0, 0, 0).scale.set(0.162, 0.275, 0.16)
+  const forearm = staff.position.clone().add(hands[0].position)
+  const shoulder = arms[0].position.clone()
+  const reach = new T.Vector3()
   return (state) => {
-    const { weight, pull, ultimate } = action(state)
+    const { weight, pull, ultimate, t, release } = action(state)
     const { time, player } = state
+    arms[0].position.copy(shoulder)
     const appear = player.evade ? smooth(player.evade.progress, 0, 0.94) : 1
     rig.body.scale.set(0.04 + 0.96 * appear, 1.3 - 0.3 * appear, 0.04 + 0.96 * appear)
     if (player.downed) {
       orient(0, 0, 0.25)
+      return
+    }
+    if (state.swing && !player.cast) {
+      // Lead with the elbow, let the staff catch up, then settle the wrist last.
+      const lift = smooth(t, 0, release * 0.68) * (1 - smooth(t, release + 0.08, 0.94))
+      const extend = smooth(t, 0, release) * (1 - smooth(t, release + 0.055, 0.87))
+      const flick = smooth(t, release * 0.16, release) * (1 - smooth(t, release + 0.13, 1))
+      const follow = smooth(t, release + 0.035, 0.39) * (1 - smooth(t, 0.39, 0.68))
+      torso.rotation.x = mix(torso.rotation.x, 0.12 * extend + 0.06 * follow, lift)
+      torso.rotation.y *= 1 - lift
+      torso.rotation.z *= 1 - lift
+      head.rotation.y *= 1 - lift
+      head.rotation.x -= 0.08 * extend
+      rig.body.position.x *= 1 - lift
+      // Reach forward over the robe without rotating the chest away from aim.
+      arms[0].position.x += 0.065 * extend
+      arms[0].position.z += 0.11 * extend
+      // Keep the elbow loose and compensate for the forward lean at contact.
+      elbows[0].rotation.x = -0.51 - 0.7 * (lift - extend) - 0.14 * extend
+      reach.copy(forearm).applyQuaternion(elbows[0].quaternion).add(elbows[0].position)
+      const pitch = Math.atan2(reach.y, reach.z)
+      const yaw = Math.asin(-arms[0].position.x / reach.length())
+      arms[0].rotation.set(mix(-0.32, pitch, lift) - 0.12 * (lift - extend) + 0.12 * follow,
+        yaw * extend, -0.37 * (1 - lift), 'YXZ')
+      arms[1].rotation.x += 0.34 * extend
+      arms[1].rotation.z += 0.27 * lift
+      elbows[1].rotation.x -= 0.32 * lift
+      orient(mix(0.16, PI / 2, flick) + 0.1 * follow, 0.17 * (1 - lift), 0.23 * (1 - lift))
+      crystal.rotation.y = time * 2.6 + flick * PI
+      crystal.position.y = 1.31 + 0.045 * sin(4 * time) * (1 - lift)
+      crystal.scale.setScalar(1 + 0.32 * lift * (1 - flick))
       return
     }
     const castForward = weight - pull

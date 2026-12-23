@@ -128,7 +128,7 @@
       <button data-mode="run">Run</button>
       <button data-mode="jump">Jump</button>
       <button data-mode="primary">Combo</button>
-      <button data-mode="block">Shield Dash</button>
+      <button data-mode="block">Dash and Guard</button>
       <button data-mode="special"></button>
       <button data-mode="ultimate"></button>
       <button id="speed" aria-pressed="false">Slow motion</button>
@@ -228,7 +228,7 @@
         button.setAttribute('aria-pressed', button.dataset.kind === kind)
       for (const button of actions) {
         const action = button.dataset.mode
-        if (action === 'block') button.textContent = hero.block
+        if (action === 'block') button.textContent = hero.guard ? 'Dash and Guard' : hero.block
         if (action === 'primary')
           button.textContent = kind === 'swordsman' ? 'Combo' : hero.primary
         if (action === 'special' || action === 'ultimate')
@@ -313,6 +313,8 @@
           combo,
           draw,
           evade,
+          brace: mode === 'block' && hero.guard ? T.MathUtils.smoothstep(dodgeTime, 0, 0.1) *
+            (1 - T.MathUtils.smoothstep(dodgeTime, 1, 1.3)) : 0,
         },
         run,
         progress,

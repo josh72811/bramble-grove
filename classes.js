@@ -6,7 +6,8 @@ export const classes = {
     name: 'Swordsman',
     hp: 15,
     primary: 'Sword Combo',
-    block: 'Shield Dash',
+    block: 'Hold to guard',
+    guard: { radius: 1.2, halfAngle: Math.PI / 4 },
     resource: { name: 'Shield Dash', max: 1, regen: 0.5 },
     evade: { cost: 1, distance: 3, duration: 0.22, stun: 0.8, radius: 0.92 },
     special: 'Titan Smash',
@@ -17,8 +18,10 @@ export const classes = {
     casts: {
       special: {
         effect: 'smash',
+        chargeSpeed: 0.6,
         duration: 1.1,
         chargeUntil: 0.56,
+        requiresHold: true,
         cancelCD: 0.6,
         width: 3.4,
         length: 5.8,
@@ -38,7 +41,8 @@ export const classes = {
         radius: 4,
         offset: 0,
         damage: 3,
-        launch: 12,
+        launch: 5,
+        finalLaunch: 12,
       },
     },
   },
@@ -67,7 +71,8 @@ export const classes = {
       special: {
         effect: 'fan',
         duration: 0.94,
-        angles: [-18, -12, -6, 0, 6, 12, 18].map(deg => deg * Math.PI / 180),
+        arrows: 7,
+        spread: Math.PI / 5,
         range: 10,
         damage: 3,
       },
@@ -95,6 +100,7 @@ export const classes = {
     projectileRadius: 0.34,
     damage: 2,
     splashDamage: 1,
+    splashRadius: 1.55,
     primaryTime: 0.54,
     release: 0.25,
     casts: {
@@ -144,13 +150,18 @@ export function spinTurns(area, progress) {
 
 export function castArea(p, spec) {
   const offset = spec.offset ?? 0
-  return {
+  const area = {
     ...spec,
     x: p.x + Math.sin(p.angle) * offset,
     z: p.z + Math.cos(p.angle) * offset,
     y: p.y,
     angle: p.angle,
   }
+  if (spec.effect === 'fan') {
+    const count = spec.arrows + 2 * (p.upgrades?.agility ?? 0)
+    area.angles = Array.from({ length: count }, (_, i) => (i / (count - 1) - 0.5) * spec.spread)
+  }
+  return area
 }
 // Vertical span of the attack and the target's current hurtbox, in world units.
 export function overlapsHeight(target, bottom, top) {

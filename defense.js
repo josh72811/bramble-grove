@@ -1,5 +1,6 @@
 ﻿import * as T from 'three'
 import { clampToIsland, rimPoint, level, map, maps, orchardLanes, orchardMortars, outlinePoints, fraction } from './island.js'
+import { createFrost, onIce } from './frost.js'
 import { createNavigation, clearance } from './navigation.js'
 
 const { sin, cos, hypot, min, max, PI, random } = Math
@@ -7,7 +8,7 @@ const $ = (s) => document.querySelector(s)
 const waves = [
   ['TTT', 'TTJTT', 'TSJTS', 'FTJFTS', 'TJFSFJSTF'],
   ['TMTTJ', 'JTSFTT', 'TMJFTST', 'FTSJMTJF', 'JTMFSTJFMST'],
-  ['BTTJFT', 'TMJBSFT', 'BFJTTSJM', 'MBTJFBSFTJ', 'BMTFJSTBFMJST'],
+  ['BTTJFT', 'TMJBSFT', 'BFJTTSJM', 'MBTJFBSFTJ', 'K'],
 ][level - 1]
 const aggroRadius = 6
 const flightHeight = 2.32
@@ -59,17 +60,31 @@ export function createDefense({
   const startKills = Number(sessionStorage.getItem('groveKills') || 0)
   sessionStorage.removeItem('groveKills')
   let kills = startKills
-  let between = false
   const maxHp = 20
   let hp = maxHp,
     wave = 0,
     delay = 0,
     clock = 0,
     flash = 0,
+    alertUntil = 0,
     ended = false
   const queue = [],
     globs = [], shells = []
   const marker = new T.Vector3()
+  const alert = document.createElement('div')
+  alert.id = 'sapling-alert'
+  alert.hidden = true
+  alert.setAttribute('role', 'img')
+  alert.setAttribute('aria-label', 'Sapling under attack')
+  alert.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">
+    <path d="M20 7 Q24 0 28 7 L45 37 Q48 44 40 44 H8 Q0 44 3 37Z"
+      fill="#e82632" stroke="#fff6ce" stroke-width="3"/>
+    <path d="M24 16 V28 M24 35 v.2" stroke="white" stroke-width="5" stroke-linecap="round"/>
+    <path class="bearing" d="M51 19 H59 V13 L72 24 59 35 V29 H51Z"
+      fill="#ff3641" stroke="#fff6ce" stroke-width="2.5" stroke-linejoin="round"/>
+  </svg>`
+  document.body.append(alert)
+  const bearing = alert.querySelector('.bearing')
   const purple = 0x561960,
     plum = 0x982d94
   document.body.classList.add('defense')
@@ -79,10 +94,11 @@ export function createDefense({
     '<div id="objective"><small></small><strong></strong><div><div></div></div></div>'
   const label = $('#objective strong'),
     fill = $('#objective div div')
+  $('#objective small').textContent = 'LEVEL ' + level
   $('#pause-menu p').textContent =
-    'Every 25 team kills, hold Attack on your pickup until the ring fills. Attack adds 1 damage, Defense adds 4 HP and Agility boosts speed and recovery. Stand over a fallen teammate and hold Attack to revive them. Hold the Swordsman ultimate to charge a moving spin.'
+    'Every 25 team kills, hold Attack on your pickup until the ring fills. Attack adds 1 damage, Defense adds 4 HP and Agility boosts speed and recovery. Stand over a fallen teammate and hold Attack to revive them. Tap the Swordsman ultimate to start a moving spin.'
   $('.stick-help + p').textContent = level === 3
-    ? 'Tanks have 15 HP. Dodge their two-fist slam and leave mortar circles before the shell lands.'
+    ? 'Blue ice is slippery. Strike cubes into enemies for 4 damage. In wave 5, knock a cube into the Frost King to break his shield for 8 seconds or one third of his health.'
     : level === 2
       ? 'Mortars fire from the rim. Move out of the marked circle, then hunt down the launcher.'
       : 'Sidestep when a Thumper draws back its fist. Dodge Jumper and Swoop attacks when the red circle turns gold. Purple arrows mark incoming enemies.'
@@ -132,11 +148,10 @@ export function createDefense({
     nextWave()
   }
   function nextWave() {
-    between = true
     const pattern = waves[wave++]
-    const total = Math.round(pattern.length * (1 + 0.2 * (players.length - 1)))
+    const total = pattern === 'K' ? 1 : Math.round(pattern.length * (1 + 0.2 * (players.length - 1)))
     for (let i = 0; i < total; i++) queue.push(pattern[i % pattern.length])
-    delay = wave === 1 ? 1.5 : 4
+    delay = wave === 1 ? 1.5 : 0
     tone(420, 0.4, 0.07, 840)
   }
   function finish(win) {
@@ -159,6 +174,7 @@ export function createDefense({
     if (ended) return
     hp = max(0, hp - 1)
     flash = 0.36
+    alertUntil = clock + 2
     burst(0, 1, 0, 0xff7136)
     tone(190, 0.18, 0.1, 54)
     if (!hp) finish(false)
@@ -254,6 +270,10 @@ export function createDefense({
     root.children.forEach((o, i) => (o.renderOrder = 5 + i))
     return { root, outline, sweep }
   }
+  const frost = level === 3 ? createFrost({
+    scene, group, mesh, ball, cone, combat, guards, players, obstacles,
+    burst, tone, fraction, clampToIsland, attackMarker, hitArea, steer,
+  }) : null
   const jumperScale = 1.5
   function poseJumper(e, bounce, lift, strike, land) {
     const air = sin(PI * strike)
@@ -290,6 +310,7 @@ export function createDefense({
   }
 
   function spawn(type) {
+    if (type === 'K') return frost.spawnBoss()
     const p = locationFor(type)
     if (!p) return false
     const g = group(scene, p.x, 0.2, p.z),
@@ -347,7 +368,7 @@ export function createDefense({
       claws,
       pointer,
       enemy: true,
-      hit: 0,
+      hit: 0, vx: 0, vz: 0,
       timer: mortar ? 1.15 : 0,
       hitHeight: mortar ? 1.75 : 2 * h * scale + 0.4,
       extraRadius: center.scale.x * (scale - 1),
@@ -358,17 +379,18 @@ export function createDefense({
     guards.push(enemy)
     return true
   }
-  function hitArea(point, radius, damage = 1) {
+  function hitArea(point, radius, damage = 1, source = point) {
     for (const player of players) {
-      if (Math.abs(player.y - (point.height ?? 0)) <= 1 && distance(player, point) <= radius) combat.hurt(player, damage)
+      if (Math.abs(player.y - (point.height ?? 0)) <= 1 && distance(player, point) <= radius) combat.hurt(player, damage, source)
     }
   }
-  function intercept(point, radius, target = null) {
+  function intercept(point, radius, target = null, source = null) {
     for (const p of players) {
       if (target && target !== p) continue
       if (p.evade || p.downed || Math.abs(p.y - (point.height ?? 0)) > 1 || p.invulnerable > 0) continue
+      if (!source && combat.block(p, point, true)) return true
       if (distance(p, point) > radius) continue
-      combat.hurt(p, 1)
+      combat.hurt(p, 1, source)
       return true
     }
     return false
@@ -444,7 +466,7 @@ export function createDefense({
     }
     if (a.time < total) return
     if (tank) {
-      hitArea(a, spec.radius, 2)
+      hitArea(a, spec.radius, 2, e)
       if (target === tree) {
         e.lockedOnTree = true
         hurtTree()
@@ -453,8 +475,8 @@ export function createDefense({
       e.lockedOnTree = true
       hurtTree()
     } else if (punch) {
-      hitArea(a, spec.radius)
-    } else intercept(a, spec.radius, target)
+      hitArea(a, spec.radius, 1, e)
+    } else intercept(a, spec.radius, target, e)
     if (!punch) burst(a.x, a.height + 0.22, a.z, fly ? 0xff9452 : 0xffbc44)
     tone(fly ? 420 : 118, 0.22, 0.085, 44)
     e.timer = spec.recovery
@@ -549,6 +571,7 @@ export function createDefense({
     }
   }
   function updateEnemy(e, dt) {
+    if (e.type === 'K') return frost.updateBoss(e,dt,clock)
     const fly = e.type === 'F',
       spit = e.type === 'S'
     const spec = melee[e.type]
@@ -589,6 +612,8 @@ export function createDefense({
     const detour = dest !== target
     const dx = dest.x - e.x, dz = dest.z - e.z
     const r = hypot(dx, dz)
+    const sliding = frost && !fly && !e.rock && !disabled && onIce(e.x,e.z)
+    let vx = 0, vz = 0
     const reach = spit ? 5.3 : attackingTree ? 1.04 : spec.reach
     if (!disabled) {
       e.phase += dt * (fly ? 14 : jumper ? 12 : 8)
@@ -606,8 +631,8 @@ export function createDefense({
         const stride = hopping ? 1 - 0.91 * cos(e.phase) : 1
         const stop = detour ? 0 : spit || attackingTree ? reach : 0.9
         const step = min(r - stop, speed * stride * dt)
-        e.x += step * dx / (r || 1)
-        e.z += step * dz / (r || 1)
+        vx = step * dx / ((r || 1) * (dt || 1))
+        vz = step * dz / ((r || 1) * (dt || 1))
         if (spit) e.timer = max(e.timer, 0.8)
       } else if (spit && e.timer <= 0) {
         if (attackingTree) e.lockedOnTree = true
@@ -625,6 +650,13 @@ export function createDefense({
         e.timer = spitInterval
       }
     }
+    // Drift through turns on ice. Locked attacks have their own trajectory.
+    const blend = sliding && !e.strike ? 1 - Math.exp(-3.4 * dt) : 1
+    e.vx += (vx-e.vx)*blend
+    e.vz += (vz-e.vz)*blend
+    e.x += e.vx*dt
+    e.z += e.vz*dt
+    if (sliding) clampToIsland(e,0.96)
     const pulse = sin(e.phase)
     e.g.position.x = e.x
     e.g.position.z = e.z
@@ -715,6 +747,7 @@ export function createDefense({
       }
     }
   }
+  let reinforcement = 0
   function step(dt) {
     if (ended) return
     clock += dt
@@ -723,11 +756,16 @@ export function createDefense({
     sapling.leaf.rotation.z =
       0.24 + sin(clock * 2) * 0.05 - (1 - hp / maxHp) * 1.1
     if (!wave) return
+    frost?.step(dt)
     delay -= dt
-    if (queue.length && delay <= 0 && spawn(queue[0])) {
-      between = false
-      queue.shift()
-      delay = max(0.46, 1.28 - 0.08 * (level - 1) - 0.09 * wave - 0.16 * (players.length - 1))
+    const bossFight = frost && wave === 5
+    // Leave room for the team to line up ice cubes. The King also occupies a guard slot.
+    const adding = bossFight && frost.boss?.hp > 0 && guards.length - 1 < players.length + 1
+    const next = adding ? waves[1][reinforcement % waves[1].length] : queue[0]
+    if (next && delay <= 0 && spawn(next)) {
+      if (adding) reinforcement++
+      else queue.shift()
+      delay = bossFight ? 3 : max(0.46, 1.28 - 0.08 * (level - 1) - 0.09 * wave - 0.16 * (players.length - 1))
     }
     for (let i = guards.length - 1; i >= 0; i--) {
       const e = guards[i]
@@ -767,21 +805,37 @@ export function createDefense({
       else nextWave()
     }
   }
+  function drawSaplingAlert() {
+    marker.set(tree.x, 0.8, tree.z).project(cam)
+    const offscreen = Math.abs(marker.x) > 1 || Math.abs(marker.y) > 1
+    alert.hidden = ended || !offscreen || !(clock < alertUntil ||
+      guards.some(e => e.hp && e.strike?.target === tree) ||
+      shells.some(s => s.tree) || globs.some(g => g.attackingTree))
+    if (alert.hidden) return
+
+    // Use game-space pixels even when the phone's portrait viewport is rotated.
+    const halfW = document.body.clientWidth / 2, halfH = document.body.clientHeight / 2
+    const dx = marker.x * halfW, dy = -marker.y * halfH
+    const scale = min((halfW - 56) / Math.abs(dx), (halfH - 56) / Math.abs(dy))
+    const x = halfW + dx * scale
+    let y = max(halfH + dy * scale, $('#top').offsetHeight + 60)
+    if (document.body.classList.contains('mobile')) {
+      const stick = $('#stick').offsetWidth
+      if (x < stick + 70 || x > 2 * halfW - 2 * stick)
+        y = min(y, 2 * halfH - stick - 62)
+    }
+    alert.style.left = x + 'px'
+    alert.style.top = y + 'px'
+    bearing.setAttribute('transform', 'rotate(' +
+      Math.atan2(halfH + dy - y, halfW + dx - x) * 180 / PI + ' 24 24)')
+  }
   function draw() {
-    $('#objective small').textContent = wave ? 'L' + level + '  WAVE ' + wave + ' / 5' : 'LEVEL ' + level
+    drawSaplingAlert()
+    frost?.draw()
     const percent = Math.round(100 * hp / maxHp)
     label.textContent = 'Sapling ' + percent + '%'
     fill.style.width = percent + '%'
     fill.style.background = flash || percent <= 25 ? '#ff7454' : '#b7dd36'
-    $('header small').textContent = wave
-      ? 'WAVE ' + wave + ' / 5'
-      : 'LEVEL ' + level
-    if (wave && !ended) {
-      const rest = between
-      banner.hidden = !rest
-      if (rest)
-        banner.textContent = 'Wave ' + wave + ' in ' + max(1, Math.ceil(delay))
-    }
     for (const e of guards) {
       marker.set(e.x, 1, e.z).project(cam)
       const x = marker.x,

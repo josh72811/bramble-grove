@@ -678,7 +678,7 @@ export function createSwordsman(root, color, variant = null) {
       ? smooth(elapsed, 0, 0.05) * (1 - smooth(elapsed, 0.05, 0.23))
       : smooth(reaction, 0.32, 0.54)
     const dash = !variant && player.evade ? player.evade.progress : 0
-    const defending = smooth(dash, 0, 0.16) * (1 - smooth(dash, 0.72, 1))
+    const defending = Math.max(player.brace ?? 0, smooth(dash, 0, 0.16) * (1 - smooth(dash, 0.72, 1)))
     const sprint = smooth(run, 0.46, 1) * (1 - air)
     const stride = Math.sqrt(run) * (1 - air)
     const beat = sin(phase) * stride
