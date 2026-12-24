@@ -3,6 +3,7 @@ import { classes, castArea, contains, contact, drawStage, overlapsHeight, spinTu
 import { createEffects } from './effects.js'
 
 const { sin, cos, max, min, hypot } = Math
+const impactFlash = new T.MeshBasicMaterial({ color: 0xffefbe })
 
 // Use simulation time for damage text and HP so class selection and pause freeze both.
 export function createCombat(scene, guards, tone, burst, floor) {
@@ -85,6 +86,15 @@ export function createCombat(scene, guards, tone, burst, floor) {
     }
     target.hp = max(0, target.hp - amount)
     target.hit = 0.34
+    if (target.enemy && target.center) {
+      const dx = direction?.x ?? target.x - (owner?.x ?? target.x)
+      const dz = direction?.z ?? target.z - (owner?.z ?? target.z)
+      target.impactAngle = hypot(dx, dz) > 0.001 ? Math.atan2(dx, dz) : target.g.rotation.y + Math.PI
+      const weight = target.type === 'K' ? 0.25 : target.type === 'B' ? 0.55 : 1
+      target.impactPower = weight * (heavy || critical || amount >= 3 ? 1.45 : 1)
+      target.baseMaterial ??= target.center.material
+      target.center.material = impactFlash
+    }
     target.freeze = max(target.freeze, freeze)
     if (launch) target.rise = launch
     damageNumber(
@@ -654,7 +664,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
           const splash = radius && hypot(g.x - x, g.z - z) < radius &&
             overlapsHeight(g, y - 0.85, y + 0.85)
           if (g === victim) damage(g, amount, { critical, owner, direction })
-          else if (splash) damage(g, kit.splashDamage, { owner })
+          else if (splash) damage(g, kit.splashDamage, { owner, direction: { x: g.x - x, z: g.z - z } })
         }
         tone(170, 0.15, 0.09, 55)
       }
@@ -685,15 +695,28 @@ export function createCombat(scene, guards, tone, burst, floor) {
       }
       t.g.visible = !!(t.hp || t.altitude || t.hit)
       t.g.position.y = 0.2 + t.altitude + t.elevation
-      const recoil = t.altitude
+      let recoil = t.altitude
         ? -min(0.86, t.altitude * 0.55)
         : -sin(t.hit * 25) * t.hit * 1.6
+      let roll = 0
+      if (t.enemy) {
+        // Resolve the world-space impulse against the current facing, even mid-turn.
+        const age = 0.34 - t.hit
+        const angle = t.impactAngle - t.g.rotation.y
+        const kick = (t.impactPower || 0) * (t.hit / 0.34) ** 2
+        const lean = kick * sin(age * 31) * 0.56
+        recoil = (t.altitude ? recoil : 0) + (lean ? cos(angle) * lean : 0)
+        roll = lean ? -sin(angle) * lean : 0
+        const squash = kick * 0.19 * sin(age * 44)
+        t.g.scale.set(1 + squash / 2, 1 - squash, 1 + squash / 2)
+        if (t.baseMaterial && age >= 0.065) t.center.material = t.baseMaterial
+      }
       if (t.hp && t.stun > 0) {
         const elapsed = classes.swordsman.evade.stun - t.stun
         const phase = elapsed * Math.PI * 5
         const wobble = 0.24 * min(1, elapsed / 0.07, t.stun / 0.12)
         // Tip around the feet in local space, leaving facing and collision intact.
-        t.g.rotation.set(recoil + wobble * cos(phase), t.g.rotation.y, wobble * sin(phase), 'YXZ')
+        t.g.rotation.set(recoil + wobble * cos(phase), t.g.rotation.y, roll + wobble * sin(phase), 'YXZ')
         const stars = t.stars ??= effects.stunStars(t.g)
         stars.visible = true
         stars.position.y = t.enemy ? t.bodyOffset + t.hitHeight + 0.2 : 2.55
@@ -703,7 +726,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
         stars.scale.setScalar(min(1, elapsed / 0.06, t.stun / 0.1))
       } else {
         if (t.stars) t.stars.visible = false
-        t.g.rotation.set(recoil, t.g.rotation.y, 0, 'XYZ')
+        t.g.rotation.set(recoil, t.g.rotation.y, roll, t.enemy ? 'YXZ' : 'XYZ')
       }
       t.ice.visible = t.freeze > 0
     }
@@ -715,8 +738,8 @@ export function createCombat(scene, guards, tone, burst, floor) {
     el.style.left = ((1 + point.x) * document.body.clientWidth) / 2 + offset + 'px'
     el.style.top = ((1 - point.y) * document.body.clientHeight) / 2 + 'px'
   }
-  function draw(dt, cam) {
-    effects.update(dt)
+  function draw(dt, cam, defeatDt = dt) {
+    effects.update(dt, defeatDt)
     drawLocks(dt, cam)
     for (const t of guards) {
       t.bar.hidden = t.hp <= 0 || t.type === 'K'
@@ -755,6 +778,7 @@ export function createCombat(scene, guards, tone, burst, floor) {
   }
   return {
     cubes, targets, prepare,
+    defeat: effects.defeat,
     step,
     draw,
     startCast,

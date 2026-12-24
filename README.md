@@ -70,7 +70,7 @@ The shared camera follows the party. A blinking red triangle points toward the s
 | --- | --- | --- |
 | Move | Left stick | WASD or arrows |
 | Aim | Right stick for Archer, left stick for Swordsman and Wizard | Movement keys |
-| Primary attack | Release RT or right stick for Archer, X for Wizard and Swordsman | J |
+| Primary attack | Hold RT to draw and release to fire for Archer, X for Wizard and Swordsman | J |
 | Jump | A | Space |
 | Defense | B | K |
 | Class skill | Y | L |
@@ -103,7 +103,7 @@ Use the number row for ultimates. Use arrow keys and Enter in either class picke
 
 ## Archer aim
 
-On a controller, tilt the right stick to draw and aim, then let it return to center to fire. Alternatively, hold RT to draw and release RT to shoot. You can keep aiming with the right stick between trigger shots. The Archer keeps facing the shot for 0.2 seconds, then turns to follow the left stick. The bow remembers the last direction you aimed before the stick moved inward. Rotate at full extension to redirect a shot. On the keyboard, hold J (E / I for extra players) and aim with movement keys. Draw for at least 0.15 seconds. Release when the white marker crosses the gold zone (0.30 to 0.38 seconds inclusive) to fire a critical arrow for 3 damage. A flash and gold trail confirm perfect timing. Earlier or later shots deal 1 damage. Releasing before 0.15 seconds cancels. Drawing stops horizontal movement. Line up a Swoop horizontally and the dashed path tilts toward it. A mint crosshair confirms the target. Quick Shot flies straight after release, so lead moving targets. A closer enemy in the shot path takes priority. Rolling cancels the draw.
+On a controller, aim with the right stick. Hold RT to draw and release RT to shoot. Centering the stick while drawing keeps your aim without firing. You can keep aiming with the right stick between trigger shots. The Archer keeps facing the shot for 0.2 seconds, then turns to follow the left stick. The bow remembers the last direction you aimed before the stick moved inward. Rotate at full extension to redirect a shot. On the keyboard, hold J (E / I for extra players) and aim with movement keys. Draw for at least 0.15 seconds. Release when the white marker crosses the gold zone (0.30 to 0.38 seconds inclusive) to fire a critical arrow for 3 damage. A flash and gold trail confirm perfect timing. Earlier or later shots deal 1 damage. Releasing before 0.15 seconds cancels. Drawing stops horizontal movement. Line up a Swoop horizontally and the dashed path tilts toward it. A mint crosshair confirms the target. Quick Shot flies straight after release, so lead moving targets. A closer enemy in the shot path takes priority. Rolling cancels the draw.
 
 **Arrow Fan** starts with seven arrows over a 36-degree spread. Tap Y or L, then steer the cyan guides with the right stick or movement keys during the 0.68-second windup. Centering the stick keeps your last heading. The arrows fire automatically. Each arrow travels up to 10 units and stops on impact.
 

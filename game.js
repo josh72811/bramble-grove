@@ -1316,18 +1316,18 @@ function move(p, g, dt, renderPose = true) {
     if (!target.downed) p.waitForRelease = true
     return
   }
-  // Separate engage and release thresholds prevent drift from starting a draw.
+  // Separate engage and release thresholds keep stick drift from changing aim.
   const rx = g?.axes[2] || 0, rz = g?.axes[3] || 0
   const tilt = hypot(rx, rz)
   const wasAiming = p.stickAim
   p.stickAim = p.kind === 'archer' && tilt >= (wasAiming ? 0.22 : 0.34)
   const wasTrigger = p.bowTrigger
   p.bowTrigger = p.kind === 'archer' && !p.pickup && !p.waitForRelease && pressed(g, 7)
-  // Steering a trigger shot or fan must not fire a second shot on stick release.
+  // Only Rapid Fire uses stick release as an attack.
   const stickReleased = wasAiming && !p.stickAim && !!g && !p.stickConsumed && !p.bowTrigger
   if (!p.stickAim) p.stickConsumed = false
   else if (p.bowTrigger) p.stickConsumed = true
-  const bowStick = p.stickAim && (!p.stickConsumed || p.bowTrigger)
+  const bowStick = p.stickAim && !p.pickup && !p.waitForRelease
   if (kit.drawTime) p.aimHold = g && !keyboardMove ? max(0, p.aimHold - dt) : 0
   if ((wasAiming || wasTrigger) && !g && p.draw) combat.cancelDraw(p)
   if (bowStick && tilt >= 0.34 && !p.cast && !p.evade && !p.rapid) {
@@ -1338,7 +1338,7 @@ function move(p, g, dt, renderPose = true) {
     }
   }
   const a = pressed(g, 0) || key('jump'),
-    attack = !p.pickup && !p.waitForRelease && (key('attack') || p.bowTrigger || (kit.drawTime && !p.rapid ? bowStick : pressed(g, 2))),
+    attack = !p.pickup && !p.waitForRelease && (key('attack') || p.bowTrigger || ((!kit.drawTime || p.rapid) && pressed(g, 2))),
     defend = pressed(g, 1) || key('guard'),
     dodge = defend && !p.prevDefend && (!kit.guard || p.upgrades.agility >= 1) && kit.evade
   p.prevDefend = defend
@@ -1467,7 +1467,7 @@ function move(p, g, dt, renderPose = true) {
         p.attack = p.duration * (1 - primaryRelease)
         p.struck = true
       }
-    } else if (p.draw || ((p.buffer > 0 || bowStick || p.bowTrigger) && p.attack <= 0 && !p.evade)) {
+    } else if (p.draw || ((p.buffer > 0 || p.bowTrigger) && p.attack <= 0 && !p.evade)) {
       p.buffer = 0
       combat.drawBow(p, dt)
       if (p.stickAim && p.draw.heading == null) rememberStickAim(p.draw, tilt, p.angle)
@@ -1605,6 +1605,8 @@ resize()
 function frame(now) {
   let dt = max(0, min(0.05, (now - last) / 1000))
   last = now
+  // Let the last enemy finish tumbling before the victory screen freezes the scene.
+  const defeatDt = dt * 0.65
   const all = pads()
   if (hud.picking) keys.clear()
   const finishing = gameEnded()
@@ -1726,7 +1728,7 @@ function frame(now) {
     if (gameEnded()) players.forEach(upgrades.clear)
     else upgrades.draw()
     defense?.draw()
-    combat.draw(dt, cam)
+    combat.draw(dt, cam, max(dt, defeatDt))
     renderer.render(scene, cam)
     if (gameEnded() && finishTime >= finishDuration && defense?.hp !== 0) {
       if (defense) defense.revealResult()

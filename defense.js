@@ -772,6 +772,8 @@ export function createDefense({
       if (e.hp) updateEnemy(e, dt)
       else {
         stopStrike(e)
+        e.warning?.root.removeFromParent()
+        combat.defeat(e)
         e.g.removeFromParent()
         e.ice.material.dispose()
         e.ice.geometry.dispose()

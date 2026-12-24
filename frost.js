@@ -178,7 +178,7 @@ export function createFrost({scene, group, mesh, ball, cone, combat, guards, pla
         breakShield()
         c.vx *= -0.44
         c.vz *= -0.44
-      } else combat.damage(e,4,{heavy:true})
+      } else combat.damage(e,4,{heavy:true,direction:{x:c.vx,z:c.vz}})
     }
   }
 

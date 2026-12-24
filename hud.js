@@ -58,7 +58,7 @@ function choice(kind) {
   card.innerHTML = `${emblem(kind)}
     <span class="name">${data.name}</span>
     <span class="role">${info.role} · ${data.hp} HP</span>
-    <span class="move"><span class="key">${data.drawTime ? 'RS / RT' : 'X'}</span>${data.primary}</span>
+    <span class="move"><span class="key">${data.drawTime ? 'RT' : 'X'}</span>${data.primary}</span>
     <span class="move"><span class="key">B</span>${data.block}${data.guard ? '' : cost(data.evade)}</span>
     <span class="move"><span class="key">Y</span>${data.special}${cost(data.casts.special)}</span>
     <span class="description">${info.special}</span>

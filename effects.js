@@ -418,6 +418,66 @@ export function createEffects(scene) {
     }
   }
 
+  function defeat(e) {
+    const king = e.type === 'K', heavy = king || e.type === 'B'
+    const flyer = e.type === 'F', jumper = e.type === 'J'
+    const frozen = king || e.freeze > 0
+    const angle = e.impactAngle ?? e.g.rotation.y + PI
+    const start = e.center.getWorldPosition(new T.Vector3())
+    const instance = effect(start)
+    const { root } = instance
+    root.name = 'Enemy defeat'
+    instance.defeat = true
+
+    // Pivot around the torso, leaving warnings, stun stars and hitboxes behind.
+    const pivot = new T.Group()
+    root.add(pivot)
+    const pose = new T.Group()
+    pose.position.copy(e.g.position).sub(start)
+    pose.quaternion.copy(e.g.quaternion)
+    pivot.add(pose)
+    pose.add(e.body)
+    if (e.shield) e.shield.visible = false
+    const axis = new T.Vector3(cos(angle), 0, -sin(angle))
+    const distance = king ? 0.35 : heavy ? 0.65 : flyer ? 1.55 : 1.12
+    const lift = e.rise > 0 ? 1.65 : jumper ? 1.32 : heavy ? 0.44 : 0.86
+    const drop = flyer ? Math.min(1.6, start.y * 0.65) : heavy ? start.y * 0.42 : 0.18
+    const palette = (frozen ? [0x71dfff, 0xeaffff, 0x468aff] :
+      [0xbb74ff, 0x743acf, 0xffcf55]).map(c => new T.Color(c))
+    const draw = instances(root, crystal, king ? 32 : heavy ? 18 : 10, new T.MeshBasicMaterial())
+    // Enemy materials are shared with living enemies. Only dispose the shards.
+    const dispose = instance.dispose
+    instance.dispose = () => {
+      pivot.removeFromParent()
+      dispose()
+    }
+    animate(instance, king ? 0.76 : heavy ? 0.64 : 0.54, t => {
+      const u = Math.min(1, t / 0.63)
+      const travel = distance * u * (1.5 - 0.5 * u)
+      root.position.set(start.x + sin(angle) * travel,
+        start.y + 4 * lift * u * (1 - u) - drop * u * u, start.z + cos(angle) * travel)
+      if (e.baseMaterial && t > 0.1) e.center.material = e.baseMaterial
+      const turn = king ? 0.45 : heavy ? 1.15 : flyer ? 4.8 : jumper ? 5.4 : 3.1
+      pivot.quaternion.setFromAxisAngle(axis, turn * u)
+      if (flyer) pivot.rotateZ(3 * u)
+      const size = 1 - smoothstep(t, 0.46, 0.67)
+      const squash = 0.25 * sin(PI * smoothstep(t, 0, 0.2))
+      pivot.scale.set(size * (1 + squash), size * (1 - squash), size * (1 + squash))
+      pivot.visible = size > 0
+
+      const f = smoothstep(t, 0.5, 1)
+      draw((o, i, mesh) => {
+        if (!t) mesh.setColorAt(i, palette[i % palette.length])
+        const a = i * 2.4 + angle
+        const radius = (king ? 2.8 : heavy ? 1.7 : 1.1) * (0.6 + i % 4 * 0.15) * f * (2 - f)
+        o.position.set(cos(a) * radius, (1.4 + i % 3 * 0.48) * f - 1.8 * f * f, sin(a) * radius)
+        o.rotation.set(a + f * 6, i, a - f * 4)
+        const w = (heavy ? 0.16 : 0.105) * sin(PI * Math.sqrt(f))
+        o.scale.set(w * 1.9, w, w)
+      })
+    })
+  }
+
   function perfectRelease(point, angle) {
     const instance = effect({ x: point.x, y: point.y, z: point.z, angle })
     const { root } = instance
@@ -663,13 +723,14 @@ export function createEffects(scene) {
     arrowGuide,
     perfectRelease,
     goldSparks,
+    defeat,
     stunStars,
     meteor,
     telegraph,
     projectile,
     impact,
-    update(dt) {
-      for (const fx of active) fx.tick(dt)
+    update(dt, defeatDt = dt) {
+      for (const fx of active) fx.tick(fx.defeat ? defeatDt : dt)
     },
   }
 }

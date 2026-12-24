@@ -493,11 +493,23 @@ try {
         check(!path() && !p.draw, 'X or stick drift started a draw')
         pad.buttons[2].pressed = false
         pad.axes[2] = 1
+        pad.axes[0] = -1
+        const beforeAim = p.x
+        step(40)
+        check(!p.draw && !path() && p.x < beforeAim && p.angle === Math.PI / 2, 'RS alone should aim while moving')
+        pad.axes[0] = pad.axes[2] = 0
+        step(40)
+        check(p.attack <= 0 && guards[0].hp === 3, 'RS release fired Quick Shot')
+        reset()
+        pad.axes[2] = 1
+        pad.buttons[7].pressed = true
         step(10)
+        pad.buttons[7].pressed = false
         pad.axes[2] = 0
         step(40)
-        check(!path() && !p.draw && guards[0].hp === 3, 'Early stick release fired')
+        check(!path() && !p.draw && guards[0].hp === 3, 'Early RT release fired')
         // A deliberate turn at full extension followed by an opposite rebound.
+        pad.buttons[7].pressed = true
         pad.axes[2] = -1
         step(23)
         check(p.angle === -Math.PI / 2, 'Initial bow aim')
@@ -514,6 +526,9 @@ try {
           'Stick rebound redirected the guide or reset timing')
         pad.axes[2] = 0
         step(1)
+        check(p.draw?.stage === 'perfect', 'Centering RS fired before RT release')
+        pad.buttons[7].pressed = false
+        step(1)
         pad.axes[2] = -0.42
         step(3)
         check(!p.draw && p.angle === Math.PI / 2, 'Post-release rebound changed aim')
@@ -521,16 +536,19 @@ try {
         step(40)
         check(guards[0].hp === 0, 'Remembered perfect arrow missed')
         reset()
+        pad.buttons[7].pressed = true
         pad.axes[3] = -0.55
         step(6)
         check(p.angle === Math.PI || p.angle === -Math.PI, 'Stale aim on partial draw')
         pad.axes[3] = 0
+        pad.buttons[7].pressed = false
         step(1)
         reset()
         const start = { x: p.x, z: p.z }
         p.vx = 6.7
         pad.axes[0] = -1
         pad.axes[2] = 1
+        pad.buttons[7].pressed = true
         step(17)
         check(p.x === start.x && p.z === start.z && !p.vx, 'Moved while drawing')
         check(p.label.dataset.draw === 'drawing' && path()?.children[0].scale.y < 1.3,
@@ -557,6 +575,7 @@ try {
         check(p.draw && p.angle === Math.PI / 2, 'Stick release hysteresis')
         pad.axes[2] = 0
         pad.axes[0] = -1
+        pad.buttons[7].pressed = false
         step(1)
         pad.axes[0] = 0
         check(p.angle === Math.PI / 2, 'Left stick redirected released arrow')
@@ -594,10 +613,12 @@ try {
           reset()
           combat.draw(1, window.sim.cam)
           pad.axes[2] = 1
+          pad.buttons[7].pressed = true
           step(frames)
           const perfect = frames >= 36 && frames <= 45
           check((p.label.dataset.draw === 'perfect') === perfect, 'Perfect meter window')
           pad.axes[2] = 0
+          pad.buttons[7].pressed = false
           step(1)
           check(!!window.sim.scene.getObjectByName('Perfect release') === perfect,
             'Perfect release flash')
@@ -809,9 +830,11 @@ try {
         step(1)
         check(!p.rapid && !icon.isConnected && p.ultimateCD > 0, 'Rapid Fire expiration')
         pad.axes[2] = 1
+        pad.buttons[7].pressed = true
         step(8)
         check(p.draw?.stage === 'drawing', 'Normal draw did not return')
         pad.axes[2] = 0
+        pad.buttons[7].pressed = false
         step(2)
         out.push({ kind, primary, special, rapidDamage: 1 })
         continue
@@ -968,11 +991,13 @@ try {
     step(1)
     check(document.querySelectorAll('.hero:first-child .resource i.full').length === 3, 'Stamina HUD')
     pad.axes[2] = 1
+    pad.buttons[7].pressed = true
     step(40)
     pad.buttons[1].pressed = true
     step(1)
     check(!p.draw && !window.sim.scene.getObjectByName('Arrow path'), 'Roll left aim active')
     pad.axes[2] = 0
+    pad.buttons[7].pressed = false
     const beforeRoll = p.hp
     combat.hurt(p, 1)
     check(p.evade && p.hp === beforeRoll && p.energy === 2, 'Roll protection')
@@ -1021,6 +1046,7 @@ try {
     p.angle = Math.PI / 2
     pad.axes[2] = -1
     other.axes[3] = 1
+    other.buttons[7].pressed = true
     for (let i = 0; i < 20; i++) {
       move(p, pad, 1 / 120)
       move(ally, other, 1 / 120)
@@ -1028,6 +1054,7 @@ try {
     check(p.angle === Math.PI / 2 && !p.draw && ally.angle === 0 && ally.draw,
       'Co-op stick aim crossed players')
     pad.axes[2] = other.axes[3] = 0
+    other.buttons[7].pressed = false
     move(ally, other, 1 / 120)
     check(!ally.draw && ally.attack > 0, 'P2 release')
     reset()
@@ -1411,6 +1438,7 @@ try {
     e.x = 7
     e.z = 1.5
     pad.axes[2] = 1
+    pad.buttons[7].pressed = true
     aim(10)
     if (p.draw.pitch || p.draw.flyer) throw Error('Assist changed horizontal aim')
     e.z = 0.25
@@ -1424,11 +1452,14 @@ try {
     if (p.draw.flyer || p.draw.pitch) throw Error('Ignored closer ground enemy')
     aim(23)
     pad.axes[2] = 0
+    pad.buttons[7].pressed = false
     aim(50)
     if (icon.isConnected || e.hp !== hp - 3) throw Error('Grounded perfect shot missed')
     pad.axes[2] = 1
+    pad.buttons[7].pressed = true
     aim(20)
     pad.axes[2] = 0
+    pad.buttons[7].pressed = false
     aim(1)
     e.z = 1.6
     aim(100)
@@ -1662,6 +1693,25 @@ try {
       for (let i=0;i<45;i++) tick()
       if (cube.vx <= 0) throw Error(kind+' failed to push cube')
     }
+    const {scene,cam} = window.sim
+    tank.g.rotation.y = 0
+    const original = tank.center.material
+    combat.damage(tank, 1, {direction:{x:1,z:0}})
+    combat.step(0.04)
+    if (tank.g.rotation.z >= 0 || tank.g.scale.y >= 1 || tank.center.material === original)
+      throw Error('Missing directional tank recoil')
+    for (let i=0;i<45;i++) combat.step(dt)
+    if (tank.g.rotation.z || tank.g.scale.y !== 1 || tank.center.material !== original)
+      throw Error('Tank did not recover from hit')
+    combat.damage(tank, 100, {direction:{x:1,z:0}})
+    tick()
+    const exit = scene.getObjectByName('Enemy defeat')
+    if (!exit || guards.includes(tank)) throw Error('Defeated tank still active or missing animation')
+    const startX = exit.position.x
+    combat.draw(0.16, cam)
+    if (exit.position.x <= startX) throw Error('Tank fell against hit direction')
+    combat.draw(0.65, cam)
+    if (exit.parent) throw Error('Defeat animation leaked')
     for (let i = 0; i < 9000 && !guards.some(e => e.type === 'K'); i++) {
       for (const e of guards) combat.damage(e, 100)
       tick()
